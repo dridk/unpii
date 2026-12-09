@@ -283,3 +283,22 @@ class TestLabelledName:
     ])
     def test_not_a_name_field(self, text):
         assert unpii.anonymize(text) == text
+
+
+# ── Birth date labels without "le": "Née : ...", "DDN : ..." (issue #10) ─────
+
+
+class TestBirthDateLabels:
+    @pytest.mark.parametrize("text", [
+        "Née: 12/03/1985",
+        "Né : 12/03/1985",
+        "Né(e) le : 12/03/1985",
+        "née: 12 mars 1985",
+        "DDN : 12/03/1985",
+        "DDN 12/03/1985",
+    ])
+    def test_is_birth_date(self, text):
+        assert categories(text) == ["BIRTH_DATE"]
+
+    def test_plain_date_stays_date(self):
+        assert categories("examen le 12/03/2020") == ["DATE"]

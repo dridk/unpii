@@ -46,26 +46,26 @@ EMAIL:
 BIRTH_DATE:
   standard:
     patterns:
-      # né(e) le DD/MM/YYYY ou DD/MM/YY ou DD.MM.YY
-      - '(?i)n[eé]e?\s+le\s+((?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.]\d{2,4})'
+      # né(e) le DD/MM/YYYY ou DD/MM/YY ou DD.MM.YY (aussi "Née : ...", "Né(e) le : ...")
+      - '(?i)n[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.]\d{2,4})'
       # né(e) le 3 janvier 2020 / né(e) le 23e avril 1948
-      - '(?i)n[eé]e?\s+le\s+((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(?:19|20)?\d{2})?)'
+      - '(?i)n[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(?:19|20)?\d{2})?)'
       # né(e) le mois JJ, YYYY (septembre 29, 2000)
-      - '(?i)n[eé]e?\s+le\s+((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
+      - '(?i)n[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
       # né(e) le mois/YY (juin/47)
-      - '(?i)n[eé]e?\s+le\s+((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)[/\-]\d{2,4})'
+      - '(?i)n[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)[/\-]\d{2,4})'
       # né(e) le YYYY-MM-DDThh:mm:ss (ISO timestamp)
-      - '(?i)n[eé]e?\s+le\s+((?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?)'
-      # Date de naissance: DD/MM/YYYY ou DD/MM/YY
-      - '(?i)date\s+de\s+naissance\s*:\s*((?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.]\d{2,4})'
+      - '(?i)n[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?)'
+      # Date de naissance: DD/MM/YYYY ou DD/MM/YY (aussi "DDN : ...")
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.]\d{2,4})'
       # Date de naissance: 3 janvier 2020 / 23e avril 1948
-      - '(?i)date\s+de\s+naissance\s*:\s*((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(?:19|20)?\d{2})?)'
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(?:19|20)?\d{2})?)'
       # Date de naissance: mois JJ, YYYY (septembre 29, 2000)
-      - '(?i)date\s+de\s+naissance\s*:\s*((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
       # Date de naissance: mois/YY (juin/47)
-      - '(?i)date\s+de\s+naissance\s*:\s*((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)[/\-]\d{2,4})'
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)[/\-]\d{2,4})'
       # Date de naissance: YYYY-MM-DDThh:mm:ss
-      - '(?i)date\s+de\s+naissance\s*:\s*((?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?)'
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?)'
 
 DATE:
   standard:
