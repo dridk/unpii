@@ -33252,3 +33252,8 @@ EURANIE
 DRINA
 MALINDA
 DAMBOU
+# Prénoms courts fréquents, ajoutés à la main (la liste d'origine ne contient aucun prénom de moins de 5 lettres)
+JEAN
+PAUL
+LÉA
+LEA

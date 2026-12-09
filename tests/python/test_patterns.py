@@ -372,3 +372,23 @@ class TestHyphenatedKeyword:
     ])
     def test_medical_terms_untouched(self, text):
         assert unpii.anonymize(text) == text
+
+
+# ── Short first names added by hand to names.txt ─────────────────────────────
+
+
+class TestShortFirstNames:
+    @pytest.mark.parametrize("text,expected", [
+        ("vu avec Jean ce jour", "vu avec <PERSON> ce jour"),
+        ("vu avec Paul ce jour", "vu avec <PERSON> ce jour"),
+        ("vu avec Léa ce jour", "vu avec <PERSON> ce jour"),
+        ("vu avec LEA ce jour", "vu avec <PERSON> ce jour"),
+        ("TRUC Léa, interne", "TRUC <PERSON>, interne"),
+        ("vu Jean-Trucmuche ce jour", "vu <PERSON> ce jour"),
+    ])
+    def test_masked(self, text, expected):
+        assert unpii.anonymize(text) == expected
+
+    def test_not_inside_a_word(self):
+        text = "des jeans, une épaule et Cléa"
+        assert unpii.anonymize(text) == text
