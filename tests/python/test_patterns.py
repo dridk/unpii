@@ -238,3 +238,15 @@ class TestCaseOffsets:
     def test_batch_with_ohm_sign(self):
         out = unpii.anonymize_batch(["Dr Martin", "586 \u2126 \u2126 é Besançon"])
         assert out[1] == "586 \u2126 \u2126 é <LOCATION>"
+
+
+# ── Words present in both the names and the cities lists ─────────────────────
+
+
+class TestPersonBeatsLocation:
+    def test_word_in_names_and_cities_is_person(self):
+        assert unpii.anonymize("vu à Paris") == "vu à <PERSON>"
+        assert unpii.anonymize("M. François") == "M. <PERSON>"
+
+    def test_city_only_stays_location(self):
+        assert unpii.anonymize("vu à Besançon") == "vu à <LOCATION>"

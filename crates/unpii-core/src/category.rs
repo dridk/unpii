@@ -44,11 +44,13 @@ impl PiiCategory {
             PiiCategory::Iban => 1,
             PiiCategory::Email => 1,
             PiiCategory::Phone => 1,
+            // Person beats Location: many words are both a name and a city
+            // (Paris, Albert, François...), the choice must not depend on load order.
             PiiCategory::Person => 2,
-            PiiCategory::Location => 2,
-            PiiCategory::ZipCode => 2,
-            PiiCategory::Date => 3,
-            PiiCategory::Custom(_) => 4,
+            PiiCategory::Location => 3,
+            PiiCategory::ZipCode => 3,
+            PiiCategory::Date => 4,
+            PiiCategory::Custom(_) => 5,
         }
     }
 
