@@ -215,3 +215,26 @@ class TestCharOffsets:
         assert len(result) == 1
         s = result[0]
         assert text[s.start:s.end] == "user@test.com"
+
+
+# ── Offsets after a char whose lowercase changes UTF-8 length ────────────────
+
+
+class TestCaseOffsets:
+    """U+2126 OHM SIGN is 3 bytes, its lowercase is 2: masks must not shift."""
+
+    def test_ohm_sign_does_not_shift_mask(self):
+        assert unpii.anonymize("586 \u2126 Dr Hélène Martin") == "586 \u2126 Dr <PERSON>"
+
+    def test_ohm_sign_does_not_panic(self):
+        assert unpii.anonymize("\u2126\u2126 é Besançon") == "\u2126\u2126 é <LOCATION>"
+
+    def test_dotted_capital_i_does_not_panic(self):
+        assert unpii.anonymize("\u0130 Besançon") == "\u0130 <LOCATION>"
+
+    def test_ohm_sign_before_custom_mask_word(self):
+        assert unpii.anonymize("\u2126 é", mask=["é"]) == "\u2126 <PII>"
+
+    def test_batch_with_ohm_sign(self):
+        out = unpii.anonymize_batch(["Dr Martin", "586 \u2126 \u2126 é Besançon"])
+        assert out[1] == "586 \u2126 \u2126 é <LOCATION>"

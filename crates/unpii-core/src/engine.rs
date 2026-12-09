@@ -1,5 +1,5 @@
 use crate::category::PiiCategory;
-use crate::keywords::{parse_keyword_file, KeywordSet, WhitelistSet};
+use crate::keywords::{lowercase_same_offsets, parse_keyword_file, KeywordSet, WhitelistSet};
 use crate::masker::{apply_mask, MaskMode};
 use crate::rules::{ParsedRules, RuleSet};
 use crate::span::{resolve_overlaps, Span};
@@ -110,9 +110,10 @@ impl Engine {
 
         // 3. Extra words (case-insensitive, word boundary)
         if !opts.mask.is_empty() {
-            let text_lower = text.to_lowercase();
+            // Same byte offsets as `text`, so matches can be applied to it directly.
+            let text_lower = lowercase_same_offsets(text);
             for word in &opts.mask {
-                let word_lower = word.to_lowercase();
+                let word_lower = lowercase_same_offsets(word);
                 if word_lower.is_empty() {
                     continue;
                 }
@@ -171,4 +172,55 @@ fn resolve_files_fr() -> std::collections::HashMap<&'static str, &'static str> {
     m.insert("regions.txt", FR_REGIONS);
     m.insert("whitelist.txt", FR_WHITELIST);
     m
+}
+
+#[cfg(test)]
+mod case_offset_tests {
+    use super::*;
+
+    fn mask(text: &str, extra: &[&str]) -> String {
+        let opts = MaskOptions {
+            mask: extra.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        Engine::default_engine().mask(text, &opts)
+    }
+
+    // U+2126 OHM SIGN is 3 bytes in UTF-8, its lowercase U+03C9 is 2 bytes.
+    #[test]
+    fn ohm_sign_before_blacklist_keyword_does_not_panic() {
+        assert_eq!(mask("\u{2126}\u{2126} é Besançon", &[]), "\u{2126}\u{2126} é <LOCATION>");
+    }
+
+    #[test]
+    fn ohm_sign_before_blacklist_keyword_does_not_shift_mask() {
+        assert_eq!(mask("586 \u{2126} Dr Hélène Martin", &[]), "586 \u{2126} Dr <PERSON>");
+    }
+
+    // U+0130 is 2 bytes in UTF-8, its lowercase "i\u{307}" is 3 bytes.
+    #[test]
+    fn dotted_capital_i_before_blacklist_keyword_does_not_panic() {
+        assert_eq!(mask("\u{130} Besançon", &[]), "\u{130} <LOCATION>");
+    }
+
+    #[test]
+    fn ohm_sign_before_extra_mask_word() {
+        assert_eq!(mask("\u{2126} é", &["é"]), "\u{2126} <PII>");
+        assert_eq!(mask("\u{2126} x Dupont", &["Dupont"]), "\u{2126} x <PII>");
+    }
+
+    // Prefixing a text with any character must not change how the rest is masked.
+    // Exhaustive over Unicode, slow in a debug build: run with `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn no_char_prefix_changes_masking_of_what_follows() {
+        let tail = " é Dupont, vu à l’hôpital par le Dr Hélène Martin à Besançon";
+        let expected = mask(tail, &["Dupont"]);
+        for c in (0x80u32..0x110000).filter_map(char::from_u32) {
+            if c.is_alphabetic() {
+                let out = mask(&format!("{c}{c} .{tail}"), &["Dupont"]);
+                assert_eq!(out, format!("{c}{c} .{expected}"), "U+{:04X}", c as u32);
+            }
+        }
+    }
 }

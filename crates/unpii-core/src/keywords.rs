@@ -14,6 +14,29 @@ pub struct WhitelistSet {
     ac: AhoCorasick,
 }
 
+/// Lowercase `text` while keeping every byte offset identical to the input.
+///
+/// `str::to_lowercase` can change the UTF-8 length of some chars (e.g. U+2126
+/// OHM SIGN: 3 bytes -> 2 bytes), which shifts every offset after them. Matches
+/// found in the lowercased copy are applied to the original text, so the two
+/// must stay aligned byte for byte: chars whose lowercase has a different
+/// UTF-8 length are left unchanged.
+pub(crate) fn lowercase_same_offsets(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        let mut lower = ch.to_lowercase();
+        match (lower.next(), lower.next()) {
+            (Some(l), None) if l.len_utf8() == ch.len_utf8() => out.push(l),
+            _ => out.push(ch),
+        }
+    }
+    debug_assert_eq!(out.len(), text.len());
+    out
+}
+
 impl KeywordSet {
     /// Build from (word, category) pairs.
     /// Words are lowercased for case-insensitive matching.
@@ -21,7 +44,7 @@ impl KeywordSet {
         if words.is_empty() {
             return None;
         }
-        let patterns: Vec<String> = words.iter().map(|(w, _)| w.to_lowercase()).collect();
+        let patterns: Vec<String> = words.iter().map(|(w, _)| lowercase_same_offsets(w)).collect();
         let categories: Vec<PiiCategory> = words.into_iter().map(|(_, c)| c).collect();
 
         let ac = AhoCorasickBuilder::new()
@@ -36,7 +59,7 @@ impl KeywordSet {
     /// Find all keyword matches in text, checking word boundaries.
     pub fn find_spans(&self, text: &str) -> Vec<Span> {
         let mut spans = Vec::new();
-        let text_lower = text.to_lowercase();
+        let text_lower = lowercase_same_offsets(text);
         let text_bytes = text_lower.as_bytes();
 
         for mat in self.ac.find_iter(&text_lower) {
@@ -61,7 +84,7 @@ impl WhitelistSet {
         if words.is_empty() {
             return None;
         }
-        let patterns: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+        let patterns: Vec<String> = words.iter().map(|w| lowercase_same_offsets(w)).collect();
         let ac = AhoCorasickBuilder::new()
             .match_kind(MatchKind::LeftmostLongest)
             .ascii_case_insensitive(true)
@@ -73,7 +96,7 @@ impl WhitelistSet {
 
     /// Return spans of whitelisted words found in text.
     pub fn find_protected_spans(&self, text: &str) -> Vec<(usize, usize)> {
-        let text_lower = text.to_lowercase();
+        let text_lower = lowercase_same_offsets(text);
         let text_bytes = text_lower.as_bytes();
         let mut result = Vec::new();
 
@@ -144,6 +167,30 @@ mod tests {
         let content = "Jean\n# comment\nMarie\n\nPierre\n";
         let words = parse_keyword_file(content);
         assert_eq!(words, vec!["Jean", "Marie", "Pierre"]);
+    }
+
+    #[test]
+    fn test_lowercase_same_offsets() {
+        assert_eq!(lowercase_same_offsets("Dr MARTIN"), "dr martin");
+        assert_eq!(lowercase_same_offsets("HÉLÈNE à Besançon"), "hélène à besançon");
+        // Chars whose lowercase has another UTF-8 length are kept as is.
+        assert_eq!(lowercase_same_offsets("586 \u{2126} É"), "586 \u{2126} é");
+        assert_eq!(lowercase_same_offsets("\u{130}STANBUL"), "\u{130}stanbul");
+    }
+
+    #[test]
+    fn test_offsets_after_length_changing_char() {
+        let ks = KeywordSet::build(vec![("Hélène".to_string(), PiiCategory::Person)]).unwrap();
+        let text = "586 \u{2126} Dr HÉLÈNE";
+        let spans = ks.find_spans(text);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&text[spans[0].start..spans[0].end], "HÉLÈNE");
+
+        let ws = WhitelistSet::build(vec!["Parkinson".to_string()]).unwrap();
+        let text = "\u{130} Parkinson";
+        let protected = ws.find_protected_spans(text);
+        assert_eq!(protected.len(), 1);
+        assert_eq!(&text[protected[0].0..protected[0].1], "Parkinson");
     }
 
     #[test]
