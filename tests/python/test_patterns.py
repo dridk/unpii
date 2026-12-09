@@ -302,3 +302,25 @@ class TestBirthDateLabels:
 
     def test_plain_date_stays_date(self):
         assert categories("examen le 12/03/2020") == ["DATE"]
+
+
+# ── Hyphenated upper-case surname + first name (issue #11) ───────────────────
+
+
+class TestCompoundSurname:
+    @pytest.mark.parametrize("text,expected", [
+        ("TRUC-TRIC Léa, interne", "<PERSON>, interne"),
+        ("Patient : TRUC-TRIC Léa", "Patient : <PERSON>"),
+        ("vu par TRUCMUCHE-BIDULE Anne-Lise ce jour", "vu par <PERSON> ce jour"),
+    ])
+    def test_compound_surname_then_first_name(self, text, expected):
+        assert unpii.anonymize(text) == expected
+
+    @pytest.mark.parametrize("text", [
+        "PET-SCAN Les résultats sont normaux",
+        "IRM-TDM Conclusion",
+        "THORACO-ABDOMINAL le 3",
+        "TRUC-TRIC interne",
+    ])
+    def test_not_a_name(self, text):
+        assert unpii.anonymize(text) == text
