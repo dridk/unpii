@@ -392,3 +392,19 @@ class TestShortFirstNames:
     def test_not_inside_a_word(self):
         text = "des jeans, une épaule et Cléa"
         assert unpii.anonymize(text) == text
+
+
+# ── Accented letters are letters for word boundaries ─────────────────────────
+
+
+class TestAccentedWordBoundary:
+    @pytest.mark.parametrize("text", [
+        "douleur de l'épaule droite",   # "paule" is a first name
+        "des jeans, une épaule et Cléa",
+    ])
+    def test_keyword_inside_accented_word_not_masked(self, text):
+        assert unpii.anonymize(text) == text
+
+    def test_custom_mask_word_inside_accented_word_not_masked(self):
+        assert unpii.anonymize("épaule", mask=["paule"]) == "épaule"
+        assert unpii.anonymize("vu Paule.", mask=["paule"]) == "vu <PERSON>."

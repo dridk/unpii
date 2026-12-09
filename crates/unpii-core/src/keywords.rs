@@ -97,12 +97,11 @@ impl WhitelistSet {
     /// Return spans of whitelisted words found in text.
     pub fn find_protected_spans(&self, text: &str) -> Vec<(usize, usize)> {
         let text_lower = lowercase_same_offsets(text);
-        let text_bytes = text_lower.as_bytes();
         let mut result = Vec::new();
 
         for mat in self.ac.find_iter(&text_lower) {
             // `-` separates words here too, so that "Charcot" protects "Charcot-Marie-Tooth".
-            if is_word_boundary(text_bytes, mat.start(), mat.end()) {
+            if is_word_boundary(&text_lower, mat.start(), mat.end()) {
                 result.push((mat.start(), mat.end()));
             }
         }
@@ -112,9 +111,10 @@ impl WhitelistSet {
 
 /// Check that a match is at word boundaries (not inside a larger word).
 /// A hyphen counts as a boundary: "martin" is a word of "martin-dupont".
-fn is_word_boundary(text: &[u8], start: usize, end: usize) -> bool {
-    let before_ok = start == 0 || text[start - 1] == b'-' || !is_word_char(text[start - 1]);
-    let after_ok = end >= text.len() || text[end] == b'-' || !is_word_char(text[end]);
+/// Accented letters are letters: "paule" is not a word of "épaule".
+pub(crate) fn is_word_boundary(text: &str, start: usize, end: usize) -> bool {
+    let before_ok = text[..start].chars().next_back().map_or(true, |c| !is_word_char(c));
+    let after_ok = text[end..].chars().next().map_or(true, |c| !is_word_char(c));
     before_ok && after_ok
 }
 
@@ -124,7 +124,7 @@ fn is_word_boundary(text: &[u8], start: usize, end: usize) -> bool {
 /// the span extended over the letter-only parts joined to it by hyphens:
 /// `martin` in `martin-dupont` gives the whole `martin-dupont`.
 fn hyphenated_word_span(text: &str, start: usize, end: usize) -> Option<(usize, usize)> {
-    if !is_word_boundary(text.as_bytes(), start, end) {
+    if !is_word_boundary(text, start, end) {
         return None;
     }
 
@@ -160,8 +160,8 @@ fn hyphenated_word_span(text: &str, start: usize, end: usize) -> Option<(usize, 
     Some((new_start, new_end))
 }
 
-fn is_word_char(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'\''
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '\''
 }
 
 /// Parse a keyword file: one word per line, skip empty lines and comments (#).
@@ -214,6 +214,14 @@ mod tests {
         }
         // Still not matched inside a larger word.
         assert!(ks.find_spans("Martinez et Saint-Martine").is_empty());
+    }
+
+    #[test]
+    fn test_accented_letter_is_not_a_boundary() {
+        let ks = KeywordSet::build(vec![("Paule".to_string(), PiiCategory::Person)]).unwrap();
+        assert!(ks.find_spans("douleur de l'épaule").is_empty());
+        assert!(ks.find_spans("Pauleé").is_empty());
+        assert_eq!(ks.find_spans("vu « Paule »").len(), 1);
     }
 
     #[test]

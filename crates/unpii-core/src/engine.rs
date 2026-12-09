@@ -122,11 +122,7 @@ impl Engine {
                     let abs_start = start + pos;
                     let abs_end = abs_start + word_lower.len();
                     // Check word boundaries
-                    let before_ok = abs_start == 0
-                        || !text.as_bytes()[abs_start - 1].is_ascii_alphanumeric();
-                    let after_ok = abs_end >= text.len()
-                        || !text.as_bytes()[abs_end].is_ascii_alphanumeric();
-                    if before_ok && after_ok {
+                    if is_extra_word_boundary(text, abs_start, abs_end) {
                         spans.push(Span::new(
                             abs_start,
                             abs_end,
@@ -175,6 +171,14 @@ impl Engine {
     pub fn try_mask(&self, text: &str, opts: &MaskOptions) -> Result<String, String> {
         catch_panic(|| self.mask(text, opts))
     }
+}
+
+/// Word boundary for extra `mask` words: not glued to a letter or digit
+/// (accented letters included).
+fn is_extra_word_boundary(text: &str, start: usize, end: usize) -> bool {
+    let before_ok = text[..start].chars().next_back().map_or(true, |c| !c.is_alphanumeric());
+    let after_ok = text[end..].chars().next().map_or(true, |c| !c.is_alphanumeric());
+    before_ok && after_ok
 }
 
 /// Run `f`, turning a panic into an `Err` holding the panic message.
