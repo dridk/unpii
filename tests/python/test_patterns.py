@@ -339,7 +339,9 @@ class TestShortFirstNameParanoid:
         assert unpii.anonymize(text, mode="paranoid") == expected
 
     def test_standard_unchanged(self):
-        assert unpii.anonymize("TRUCMUCHE Zoé") == "TRUCMUCHE Zoé"
+        # "Eva" is kept out of names.txt (EVA = pain scale), so only paranoid masks it.
+        assert unpii.anonymize("TRUCMUCHE Eva") == "TRUCMUCHE Eva"
+        assert unpii.anonymize("TRUCMUCHE Eva", mode="paranoid") == "<PERSON>"
 
     @pytest.mark.parametrize("text", [
         "TRUCMUCHE Le patient",
@@ -408,3 +410,24 @@ class TestAccentedWordBoundary:
     def test_custom_mask_word_inside_accented_word_not_masked(self):
         assert unpii.anonymize("épaule", mask=["paule"]) == "épaule"
         assert unpii.anonymize("vu Paule.", mask=["paule"]) == "vu <PERSON>."
+
+
+# ── More short first names, excluding common words and acronyms ──────────────
+
+
+class TestMoreShortFirstNames:
+    @pytest.mark.parametrize("name", ["Luc", "Emma", "HUGO", "Anne", "Yves", "Zoé", "Théo", "Inès", "Loïc"])
+    def test_more_short_names_masked(self, name):
+        assert unpii.anonymize(f"vu avec {name} ce jour") == "vu avec <PERSON> ce jour"
+
+    @pytest.mark.parametrize("text", [
+        "EVA 3/10 au repos",
+        "vomissements marc de café",
+        "dose max 3 g par jour",
+        "iris et pupille normaux",
+        "taches rose pâle",
+        "selon les lois en vigueur",
+        "sous MAE depuis 2 ans",
+    ])
+    def test_common_words_and_acronyms_not_masked(self, text):
+        assert unpii.anonymize(text) == text
