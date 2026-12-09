@@ -1,5 +1,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use std::ffi::CString;
+
+use pyo3::exceptions::{PyRuntimeError, PyRuntimeWarning};
 use pyo3::prelude::*;
 use rayon::prelude::*;
 use unpii_core::{Engine, MaskMode, MaskOptions, PiiCategory, Span};
@@ -56,6 +59,12 @@ fn parse_opts(style: &str, mode: &str, ignore_groups: Option<Vec<String>>, mask:
     }
 }
 
+/// A panic in the engine becomes a regular `RuntimeError` (catchable with
+/// `except Exception`) instead of pyo3's `PanicException`.
+fn internal_error(msg: String) -> PyErr {
+    PyRuntimeError::new_err(format!("unpii internal error: {msg}"))
+}
+
 #[pyfunction]
 #[pyo3(signature = (text, *, style="placeholder", mode="standard", ignore_groups=None, mask=None))]
 fn anonymize(
@@ -67,7 +76,7 @@ fn anonymize(
 ) -> PyResult<String> {
     let engine = Engine::default_engine();
     let opts = parse_opts(style, mode, ignore_groups, mask);
-    Ok(engine.mask(text, &opts))
+    engine.try_mask(text, &opts).map_err(internal_error)
 }
 
 #[pyfunction]
@@ -80,7 +89,7 @@ fn find_spans(
 ) -> PyResult<Vec<PySpan>> {
     let engine = Engine::default_engine();
     let opts = parse_opts("placeholder", mode, ignore_groups, mask);
-    let spans = engine.find_spans(text, &opts);
+    let spans = engine.try_find_spans(text, &opts).map_err(internal_error)?;
 
     // Build byte-offset → char-offset lookup table
     let mut byte_to_char = vec![0usize; text.len() + 1];
@@ -120,12 +129,16 @@ fn anonymize_batch(
     let mask_cols = mask_from_columns.unwrap_or_default();
 
     let results = py.allow_threads(|| {
-        let do_parallel = || -> Vec<Option<String>> {
+        // Per row: Ok(None) for a null input, Err(msg) when the engine panicked.
+        let do_parallel = || -> Vec<Result<Option<String>, String>> {
             if mask_cols.is_empty() {
                 texts
                     .par_iter()
                     .map(|opt_val| {
-                        opt_val.as_deref().map(|value| engine.mask(value, &base_opts))
+                        opt_val
+                            .as_deref()
+                            .map(|value| engine.try_mask(value, &base_opts))
+                            .transpose()
                     })
                     .collect()
             } else {
@@ -133,22 +146,25 @@ fn anonymize_batch(
                     .par_iter()
                     .enumerate()
                     .map(|(idx, opt_val)| {
-                        opt_val.as_deref().map(|value| {
-                            let mut opts = MaskOptions {
-                                mode: base_opts.mode.clone(),
-                                paranoid: base_opts.paranoid,
-                                ignore_groups: base_opts.ignore_groups.clone(),
-                                mask: base_opts.mask.clone(),
-                            };
-                            for col in &mask_cols {
-                                if let Some(Some(word)) = col.get(idx) {
-                                    if !word.is_empty() {
-                                        opts.mask.push(word.clone());
+                        opt_val
+                            .as_deref()
+                            .map(|value| {
+                                let mut opts = MaskOptions {
+                                    mode: base_opts.mode.clone(),
+                                    paranoid: base_opts.paranoid,
+                                    ignore_groups: base_opts.ignore_groups.clone(),
+                                    mask: base_opts.mask.clone(),
+                                };
+                                for col in &mask_cols {
+                                    if let Some(Some(word)) = col.get(idx) {
+                                        if !word.is_empty() {
+                                            opts.mask.push(word.clone());
+                                        }
                                     }
                                 }
-                            }
-                            engine.mask(value, &opts)
-                        })
+                                engine.try_mask(value, &opts)
+                            })
+                            .transpose()
                     })
                     .collect()
             }
@@ -166,7 +182,36 @@ fn anonymize_batch(
         }
     });
 
-    Ok(results)
+    // A failed row becomes None (never the unmasked text), the rest of the batch is kept.
+    let mut failed: Vec<(usize, String)> = Vec::new();
+    let out: Vec<Option<String>> = results
+        .into_iter()
+        .enumerate()
+        .map(|(idx, res)| match res {
+            Ok(value) => value,
+            Err(msg) => {
+                failed.push((idx, msg));
+                None
+            }
+        })
+        .collect();
+
+    if let Some((_, first_msg)) = failed.first() {
+        let shown: Vec<String> = failed.iter().take(10).map(|(i, _)| i.to_string()).collect();
+        let more = if failed.len() > shown.len() { ", ..." } else { "" };
+        let msg = format!(
+            "unpii: {} text(s) could not be anonymized and were replaced by None \
+             (row index: {}{}). First error: {}",
+            failed.len(),
+            shown.join(", "),
+            more,
+            first_msg
+        );
+        let msg = CString::new(msg.replace('\0', " ")).expect("NUL bytes were removed");
+        PyErr::warn(py, &py.get_type::<PyRuntimeWarning>(), &msg, 1)?;
+    }
+
+    Ok(out)
 }
 
 #[pyfunction]

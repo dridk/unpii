@@ -162,6 +162,33 @@ impl Engine {
         let spans = self.find_spans(text, opts);
         apply_mask(text, &spans, &opts.mode)
     }
+
+    /// Like [`Engine::find_spans`], but a panic is returned as an `Err` with its message.
+    pub fn try_find_spans(&self, text: &str, opts: &MaskOptions) -> Result<Vec<Span>, String> {
+        catch_panic(|| self.find_spans(text, opts))
+    }
+
+    /// Like [`Engine::mask`], but a panic is returned as an `Err` with its message.
+    ///
+    /// Lets callers processing many texts fail a single one instead of the whole
+    /// batch. On `Err` the text was NOT masked: never fall back to the input.
+    pub fn try_mask(&self, text: &str, opts: &MaskOptions) -> Result<String, String> {
+        catch_panic(|| self.mask(text, opts))
+    }
+}
+
+/// Run `f`, turning a panic into an `Err` holding the panic message.
+fn catch_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    // The engine is immutable after init, so a panic cannot leave it half-updated.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|payload| {
+        if let Some(msg) = payload.downcast_ref::<&str>() {
+            msg.to_string()
+        } else if let Some(msg) = payload.downcast_ref::<String>() {
+            msg.clone()
+        } else {
+            "unknown panic".to_string()
+        }
+    })
 }
 
 /// Map embedded file names to their content for French.
@@ -172,6 +199,32 @@ fn resolve_files_fr() -> std::collections::HashMap<&'static str, &'static str> {
     m.insert("regions.txt", FR_REGIONS);
     m.insert("whitelist.txt", FR_WHITELIST);
     m
+}
+
+#[cfg(test)]
+mod catch_panic_tests {
+    use super::*;
+
+    #[test]
+    fn returns_value_when_no_panic() {
+        assert_eq!(catch_panic(|| 42), Ok(42));
+    }
+
+    #[test]
+    fn returns_panic_message() {
+        let r: Result<(), String> = catch_panic(|| panic!("boom {}", 1));
+        assert_eq!(r, Err("boom 1".to_string()));
+        let r: Result<(), String> = catch_panic(|| panic!("static"));
+        assert_eq!(r, Err("static".to_string()));
+    }
+
+    #[test]
+    fn try_mask_matches_mask() {
+        let opts = MaskOptions::default();
+        let engine = Engine::default_engine();
+        let text = "Dr Martin à Besançon";
+        assert_eq!(engine.try_mask(text, &opts), Ok(engine.mask(text, &opts)));
+    }
 }
 
 #[cfg(test)]
