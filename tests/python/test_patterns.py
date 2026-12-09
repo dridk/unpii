@@ -349,3 +349,26 @@ class TestShortFirstNameParanoid:
     ])
     def test_short_common_word_not_taken(self, text):
         assert unpii.anonymize(text, mode="paranoid") == text
+
+
+# ── Keyword that is one part of a hyphenated word (issue #11) ────────────────
+
+
+class TestHyphenatedKeyword:
+    @pytest.mark.parametrize("text,expected", [
+        ("vu MARTIN-TRUCMUCHE ce jour", "vu <PERSON> ce jour"),
+        ("vu Trucmuche-Martin ce jour", "vu <PERSON> ce jour"),
+        ("vu Marie-Trucmuche ce jour", "vu <PERSON> ce jour"),
+    ])
+    def test_whole_word_is_masked(self, text, expected):
+        assert unpii.anonymize(text) == expected
+
+    @pytest.mark.parametrize("text", [
+        "maladie de Charcot-Marie-Tooth",
+        "syndrome de Guillain-Barré",
+        "ataxie de Louis-Bar",
+        "douleur sacro-iliaque et gastro-entérite",
+        "suivi cardio-vasculaire en post-opératoire",
+    ])
+    def test_medical_terms_untouched(self, text):
+        assert unpii.anonymize(text) == text

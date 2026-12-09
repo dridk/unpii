@@ -60,16 +60,16 @@ impl KeywordSet {
     pub fn find_spans(&self, text: &str) -> Vec<Span> {
         let mut spans = Vec::new();
         let text_lower = lowercase_same_offsets(text);
-        let text_bytes = text_lower.as_bytes();
 
         for mat in self.ac.find_iter(&text_lower) {
             let start = mat.start();
             let end = mat.end();
 
-            // Check word boundaries
-            if !is_word_boundary(text_bytes, start, end) {
+            // Check word boundaries; a keyword that is one part of a hyphenated
+            // word (MARTIN in MARTIN-DUPONT) masks the whole word.
+            let Some((start, end)) = hyphenated_word_span(&text_lower, start, end) else {
                 continue;
-            }
+            };
 
             let cat = self.categories[mat.pattern().as_usize()].clone();
             spans.push(Span::new(start, end, cat));
@@ -101,6 +101,7 @@ impl WhitelistSet {
         let mut result = Vec::new();
 
         for mat in self.ac.find_iter(&text_lower) {
+            // `-` separates words here too, so that "Charcot" protects "Charcot-Marie-Tooth".
             if is_word_boundary(text_bytes, mat.start(), mat.end()) {
                 result.push((mat.start(), mat.end()));
             }
@@ -110,10 +111,53 @@ impl WhitelistSet {
 }
 
 /// Check that a match is at word boundaries (not inside a larger word).
+/// A hyphen counts as a boundary: "martin" is a word of "martin-dupont".
 fn is_word_boundary(text: &[u8], start: usize, end: usize) -> bool {
-    let before_ok = start == 0 || !is_word_char(text[start - 1]);
-    let after_ok = end >= text.len() || !is_word_char(text[end]);
+    let before_ok = start == 0 || text[start - 1] == b'-' || !is_word_char(text[start - 1]);
+    let after_ok = end >= text.len() || text[end] == b'-' || !is_word_char(text[end]);
     before_ok && after_ok
+}
+
+/// Word-boundary check for blacklist keywords, where `-` also separates words.
+///
+/// Returns `None` when `start..end` is inside a larger word. Otherwise returns
+/// the span extended over the letter-only parts joined to it by hyphens:
+/// `martin` in `martin-dupont` gives the whole `martin-dupont`.
+fn hyphenated_word_span(text: &str, start: usize, end: usize) -> Option<(usize, usize)> {
+    if !is_word_boundary(text.as_bytes(), start, end) {
+        return None;
+    }
+
+    // Extend right over "-letters" groups.
+    let mut new_end = end;
+    while let Some(rest) = text[new_end..].strip_prefix('-') {
+        let letters: usize = rest
+            .chars()
+            .take_while(|c| c.is_alphabetic())
+            .map(char::len_utf8)
+            .sum();
+        if letters == 0 {
+            break;
+        }
+        new_end += 1 + letters;
+    }
+
+    // Extend left over "letters-" groups.
+    let mut new_start = start;
+    while let Some(rest) = text[..new_start].strip_suffix('-') {
+        let letters: usize = rest
+            .chars()
+            .rev()
+            .take_while(|c| c.is_alphabetic())
+            .map(char::len_utf8)
+            .sum();
+        if letters == 0 {
+            break;
+        }
+        new_start -= 1 + letters;
+    }
+
+    Some((new_start, new_end))
 }
 
 fn is_word_char(b: u8) -> bool {
@@ -155,11 +199,36 @@ mod tests {
     }
 
     #[test]
+    fn test_keyword_in_hyphenated_word_masks_whole_word() {
+        let ks = KeywordSet::build(vec![("Martin".to_string(), PiiCategory::Person)]).unwrap();
+        for (text, expected) in [
+            ("vu MARTIN-DUPONT ce jour", "MARTIN-DUPONT"),
+            ("vu Dupont-Martin ce jour", "Dupont-Martin"),
+            ("vu Lévy-Martin-Dupont ce jour", "Lévy-Martin-Dupont"),
+            ("vu Martin-12 ce jour", "Martin"),
+            ("vu Martin- ce jour", "Martin"),
+        ] {
+            let spans = ks.find_spans(text);
+            assert_eq!(spans.len(), 1, "{text}");
+            assert_eq!(&text[spans[0].start..spans[0].end], expected);
+        }
+        // Still not matched inside a larger word.
+        assert!(ks.find_spans("Martinez et Saint-Martine").is_empty());
+    }
+
+    #[test]
     fn test_whitelist() {
         let ws = WhitelistSet::build(vec!["Parkinson".to_string()]).unwrap();
         let protected = ws.find_protected_spans("Maladie de Parkinson");
         assert_eq!(protected.len(), 1);
         assert_eq!(protected[0], (11, 20));
+    }
+
+    #[test]
+    fn test_whitelist_word_inside_hyphenated_word() {
+        let ws = WhitelistSet::build(vec!["Charcot".to_string()]).unwrap();
+        assert_eq!(ws.find_protected_spans("Charcot-Marie-Tooth"), vec![(0, 7)]);
+        assert!(ws.find_protected_spans("Charcotin").is_empty());
     }
 
     #[test]
