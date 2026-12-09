@@ -250,3 +250,36 @@ class TestPersonBeatsLocation:
 
     def test_city_only_stays_location(self):
         assert unpii.anonymize("vu à Besançon") == "vu à <LOCATION>"
+
+
+# ── Labelled fields: "NOM : xxx", "PRENOM : xxx" (issue #10) ─────────────────
+
+
+class TestLabelledName:
+    @pytest.mark.parametrize("text,expected", [
+        ("NOM : TRUCMUCHE", "NOM : <PERSON>"),
+        ("Nom: TRUC-TRIC", "Nom: <PERSON>"),
+        ("Nom de naissance : Trucmuche", "Nom de naissance : <PERSON>"),
+        ("Nom d'usage : Le Goff", "Nom d'usage : <PERSON>"),
+        ("Nom : de la Fontaine", "Nom : <PERSON>"),
+        ("PRENOM : Zoé", "PRENOM : <PERSON>"),
+        ("Prénoms : Jean Pierre", "Prénoms : <PERSON>"),
+        ("Nom/Prénom : TRUCMUCHE Zoé", "Nom/Prénom : <PERSON>"),
+    ])
+    def test_value_is_masked(self, text, expected):
+        assert unpii.anonymize(text) == expected
+
+    def test_stops_before_next_label_on_same_line(self):
+        assert unpii.anonymize("NOM : TRUCMUCHE PRENOM : Zoé Sexe : F") == "NOM : <PERSON> PRENOM : <PERSON> Sexe : F"
+
+    def test_value_on_next_line_is_not_taken(self):
+        assert unpii.anonymize("Nom :\nPrénom : Zoé") == "Nom :\nPrénom : <PERSON>"
+
+    @pytest.mark.parametrize("text", [
+        "Nom : non renseigné",
+        "Nom du service : Cardiologie",
+        "surnom : Toto",
+        "Le nom : il est inconnu",
+    ])
+    def test_not_a_name_field(self, text):
+        assert unpii.anonymize(text) == text

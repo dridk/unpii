@@ -6,6 +6,11 @@ PERSON:
     patterns:
       # Titre + initiales optionnelles + nom (capture tout après le titre)
       - '(?i:Docteur|Dr\.?|Professeur|Prof\.?|Pr\.?|Monsieur|Mr\.?|Madame|Mme\.?|Mlle\.?)\s+((?:\p{Lu}[\.\-]+\s*)*[\p{Lu}][\p{L}''\-]+(?:[\s\-]+[\p{Lu}][\p{L}''\-]+)*)'
+      # Champ étiqueté : "NOM : DUPONT", "Nom de naissance : Le Goff" (même ligne,
+      # mots commençant par une majuscule ; s'arrête avant une autre étiquette "Prénom :")
+      - '(?i:\bnom(?:\s+(?:de\s+naissance|de\s+jeune\s+fille|de\s+famille|d[''’]usage|d[''’][eé]pouse|usuel|marital|patronymique)|\s*(?:/|,|et)\s*pr[eé]noms?)?)[ \t]*:[ \t]*(?:((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}?)[ \t]+(?i:pr[eé]nom|nom|n[eé]e?|n[eé]\(e\)|date|ddn|sexe|[aâ]ge|nir|ipp|adresse|t[eé]l)\b[^:\n]{0,25}:|((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}))'
+      # Champ étiqueté : "PRENOM : Zoé", "Prénoms : Jean Pierre"
+      - '(?i:\bpr[eé]nom(?:s|\(s\))?(?:\s*(?:/|,|et)\s*nom)?)[ \t]*:[ \t]*(?:((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}?)[ \t]+(?i:pr[eé]nom|nom|n[eé]e?|n[eé]\(e\)|date|ddn|sexe|[aâ]ge|nir|ipp|adresse|t[eé]l)\b[^:\n]{0,25}:|((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}))'
     blacklist_files:
       - names.txt
   paranoid:
