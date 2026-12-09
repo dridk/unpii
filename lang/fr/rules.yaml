@@ -6,12 +6,22 @@ PERSON:
     patterns:
       # Titre + initiales optionnelles + nom (capture tout après le titre)
       - '(?i:Docteur|Dr\.?|Professeur|Prof\.?|Pr\.?|Monsieur|Mr\.?|Madame|Mme\.?|Mlle\.?)\s+((?:\p{Lu}[\.\-]+\s*)*[\p{Lu}][\p{L}''\-]+(?:[\s\-]+[\p{Lu}][\p{L}''\-]+)*)'
+      # Champ étiqueté : "NOM : DUPONT", "Nom de naissance : Le Goff" (même ligne,
+      # mots commençant par une majuscule ; s'arrête avant une autre étiquette "Prénom :")
+      - '(?i:\bnom(?:\s+(?:de\s+naissance|de\s+jeune\s+fille|de\s+famille|d[''’]usage|d[''’][eé]pouse|usuel|marital|patronymique)|\s*(?:/|,|et)\s*pr[eé]noms?)?)[ \t]*:[ \t]*(?:((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}?)[ \t]+(?i:pr[eé]nom|nom|n[eé]e?|n[eé]\(e\)|date|ddn|sexe|[aâ]ge|nir|ipp|adresse|t[eé]l)\b[^:\n]{0,25}:|((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}))'
+      # Champ étiqueté : "PRENOM : Zoé", "Prénoms : Jean Pierre"
+      - '(?i:\bpr[eé]nom(?:s|\(s\))?(?:\s*(?:/|,|et)\s*nom)?)[ \t]*:[ \t]*(?:((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}?)[ \t]+(?i:pr[eé]nom|nom|n[eé]e?|n[eé]\(e\)|date|ddn|sexe|[aâ]ge|nir|ipp|adresse|t[eé]l)\b[^:\n]{0,25}:|((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}))'
+      # NOM-COMPOSÉ Prénom (TRUC-TRIC Léa) - chaque partie du nom en majuscules, min 4 lettres
+      - '\b\p{Lu}{4,}(?:-\p{Lu}{4,})+[ \t]+\p{Lu}\p{Ll}{2,}(?:-\p{Lu}\p{Ll}+)*\b'
     blacklist_files:
       - names.txt
   paranoid:
     patterns:
       # MAJUSCULE Titlecase (DUPONT Jean) - min 4 lettres chaque mot
       - '\b\p{Lu}{4,}(?:[\s\-'']\p{Lu}+)*\s+\p{Lu}\p{Ll}{3,}(?:[\-]\p{Lu}\p{Ll}{3,})*\b'
+      # MAJUSCULE + prénom court (DUPONT Léa) - liste explicite, pour ne pas masquer
+      # "CONCLUSION Les", "TRAITEMENT Une"...
+      - '\b\p{Lu}{4,}(?:[\s\-'']\p{Lu}+)*\s+(?:Léa|Lea|Eva|Éva|Zoé|Zoe|Léo|Leo|Tom|Luc|Guy|Sam|Ali|Ana|Ian|Isa|Kim|Lou|Noé|Noe|Roy|Tim|Liv|Mia|Mya|Lia|Ève|Eve|Yan|Gil|Jim|Bob|Ben|Dan|Ken|Ted|Joe|Ivo|Ugo|Amy|Aya|Ida|Uma|Pia|Mel)(?:-\p{Lu}\p{Ll}+)*\b'
       # Titlecase MAJUSCULE (Jean DUPONT) - min 4 lettres chaque mot
       - '\b\p{Lu}\p{Ll}{3,}(?:[\-]\p{Lu}\p{Ll}{3,})*\s+\p{Lu}{4,}(?:[\s\-'']\p{Lu}+)*\b'
       # Initiale + Titlecase (J. Jean) - min 4 lettres pour le mot
@@ -41,26 +51,26 @@ EMAIL:
 BIRTH_DATE:
   standard:
     patterns:
-      # né(e) le DD/MM/YYYY ou DD/MM/YY ou DD.MM.YY
-      - '(?i)n[eé]e?\s+le\s+((?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.]\d{2,4})'
+      # né(e) le DD/MM/YYYY ou DD/MM/YY ou DD.MM.YY (aussi "Née : ...", "Né(e) le : ...")
+      - '(?i)n[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.]\d{2,4})'
       # né(e) le 3 janvier 2020 / né(e) le 23e avril 1948
-      - '(?i)n[eé]e?\s+le\s+((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(?:19|20)?\d{2})?)'
+      - '(?i)n[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(?:19|20)?\d{2})?)'
       # né(e) le mois JJ, YYYY (septembre 29, 2000)
-      - '(?i)n[eé]e?\s+le\s+((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
+      - '(?i)n[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
       # né(e) le mois/YY (juin/47)
-      - '(?i)n[eé]e?\s+le\s+((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)[/\-]\d{2,4})'
+      - '(?i)n[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)[/\-]\d{2,4})'
       # né(e) le YYYY-MM-DDThh:mm:ss (ISO timestamp)
-      - '(?i)n[eé]e?\s+le\s+((?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?)'
-      # Date de naissance: DD/MM/YYYY ou DD/MM/YY
-      - '(?i)date\s+de\s+naissance\s*:\s*((?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.]\d{2,4})'
+      - '(?i)n[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?)'
+      # Date de naissance: DD/MM/YYYY ou DD/MM/YY (aussi "DDN : ...")
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.]\d{2,4})'
       # Date de naissance: 3 janvier 2020 / 23e avril 1948
-      - '(?i)date\s+de\s+naissance\s*:\s*((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(?:19|20)?\d{2})?)'
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(?:19|20)?\d{2})?)'
       # Date de naissance: mois JJ, YYYY (septembre 29, 2000)
-      - '(?i)date\s+de\s+naissance\s*:\s*((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
       # Date de naissance: mois/YY (juin/47)
-      - '(?i)date\s+de\s+naissance\s*:\s*((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)[/\-]\d{2,4})'
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)[/\-]\d{2,4})'
       # Date de naissance: YYYY-MM-DDThh:mm:ss
-      - '(?i)date\s+de\s+naissance\s*:\s*((?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?)'
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?)'
 
 DATE:
   standard:

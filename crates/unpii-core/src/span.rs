@@ -74,4 +74,14 @@ mod tests {
         assert_eq!(resolved.len(), 1);
         assert_eq!(resolved[0].end, 10);
     }
+
+    #[test]
+    fn test_same_extent_person_beats_location() {
+        for order in [[PiiCategory::Person, PiiCategory::Location], [PiiCategory::Location, PiiCategory::Person]] {
+            let mut spans: Vec<Span> = order.into_iter().map(|c| Span::new(0, 5, c)).collect();
+            let resolved = resolve_overlaps(&mut spans);
+            assert_eq!(resolved.len(), 1);
+            assert_eq!(resolved[0].category, PiiCategory::Person);
+        }
+    }
 }

@@ -173,6 +173,10 @@ results = unpii.anonymize_batch(["Dr Martin ici", "Email: a@b.fr"])
 # → ["Dr <PERSON> ici", "Email: <EMAIL>"]
 ```
 
+If a text cannot be anonymized because of an internal error, its result is `None` (never the
+unmasked text), the other texts are still processed, and a `RuntimeWarning` lists the row indexes.
+`anonymize` and `find_spans` raise a `RuntimeError` in that case.
+
 ## Threading
 
 Control the number of threads used by `anonymize_batch`, `anonymize_series`, and `anonymize_dataframe`:

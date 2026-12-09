@@ -14,6 +14,29 @@ pub struct WhitelistSet {
     ac: AhoCorasick,
 }
 
+/// Lowercase `text` while keeping every byte offset identical to the input.
+///
+/// `str::to_lowercase` can change the UTF-8 length of some chars (e.g. U+2126
+/// OHM SIGN: 3 bytes -> 2 bytes), which shifts every offset after them. Matches
+/// found in the lowercased copy are applied to the original text, so the two
+/// must stay aligned byte for byte: chars whose lowercase has a different
+/// UTF-8 length are left unchanged.
+pub(crate) fn lowercase_same_offsets(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        let mut lower = ch.to_lowercase();
+        match (lower.next(), lower.next()) {
+            (Some(l), None) if l.len_utf8() == ch.len_utf8() => out.push(l),
+            _ => out.push(ch),
+        }
+    }
+    debug_assert_eq!(out.len(), text.len());
+    out
+}
+
 impl KeywordSet {
     /// Build from (word, category) pairs.
     /// Words are lowercased for case-insensitive matching.
@@ -21,7 +44,7 @@ impl KeywordSet {
         if words.is_empty() {
             return None;
         }
-        let patterns: Vec<String> = words.iter().map(|(w, _)| w.to_lowercase()).collect();
+        let patterns: Vec<String> = words.iter().map(|(w, _)| lowercase_same_offsets(w)).collect();
         let categories: Vec<PiiCategory> = words.into_iter().map(|(_, c)| c).collect();
 
         let ac = AhoCorasickBuilder::new()
@@ -36,17 +59,17 @@ impl KeywordSet {
     /// Find all keyword matches in text, checking word boundaries.
     pub fn find_spans(&self, text: &str) -> Vec<Span> {
         let mut spans = Vec::new();
-        let text_lower = text.to_lowercase();
-        let text_bytes = text_lower.as_bytes();
+        let text_lower = lowercase_same_offsets(text);
 
         for mat in self.ac.find_iter(&text_lower) {
             let start = mat.start();
             let end = mat.end();
 
-            // Check word boundaries
-            if !is_word_boundary(text_bytes, start, end) {
+            // Check word boundaries; a keyword that is one part of a hyphenated
+            // word (MARTIN in MARTIN-DUPONT) masks the whole word.
+            let Some((start, end)) = hyphenated_word_span(&text_lower, start, end) else {
                 continue;
-            }
+            };
 
             let cat = self.categories[mat.pattern().as_usize()].clone();
             spans.push(Span::new(start, end, cat));
@@ -61,7 +84,7 @@ impl WhitelistSet {
         if words.is_empty() {
             return None;
         }
-        let patterns: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+        let patterns: Vec<String> = words.iter().map(|w| lowercase_same_offsets(w)).collect();
         let ac = AhoCorasickBuilder::new()
             .match_kind(MatchKind::LeftmostLongest)
             .ascii_case_insensitive(true)
@@ -73,12 +96,12 @@ impl WhitelistSet {
 
     /// Return spans of whitelisted words found in text.
     pub fn find_protected_spans(&self, text: &str) -> Vec<(usize, usize)> {
-        let text_lower = text.to_lowercase();
-        let text_bytes = text_lower.as_bytes();
+        let text_lower = lowercase_same_offsets(text);
         let mut result = Vec::new();
 
         for mat in self.ac.find_iter(&text_lower) {
-            if is_word_boundary(text_bytes, mat.start(), mat.end()) {
+            // `-` separates words here too, so that "Charcot" protects "Charcot-Marie-Tooth".
+            if is_word_boundary(&text_lower, mat.start(), mat.end()) {
                 result.push((mat.start(), mat.end()));
             }
         }
@@ -87,14 +110,58 @@ impl WhitelistSet {
 }
 
 /// Check that a match is at word boundaries (not inside a larger word).
-fn is_word_boundary(text: &[u8], start: usize, end: usize) -> bool {
-    let before_ok = start == 0 || !is_word_char(text[start - 1]);
-    let after_ok = end >= text.len() || !is_word_char(text[end]);
+/// A hyphen counts as a boundary: "martin" is a word of "martin-dupont".
+/// Accented letters are letters: "paule" is not a word of "épaule".
+pub(crate) fn is_word_boundary(text: &str, start: usize, end: usize) -> bool {
+    let before_ok = text[..start].chars().next_back().map_or(true, |c| !is_word_char(c));
+    let after_ok = text[end..].chars().next().map_or(true, |c| !is_word_char(c));
     before_ok && after_ok
 }
 
-fn is_word_char(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'\''
+/// Word-boundary check for blacklist keywords, where `-` also separates words.
+///
+/// Returns `None` when `start..end` is inside a larger word. Otherwise returns
+/// the span extended over the letter-only parts joined to it by hyphens:
+/// `martin` in `martin-dupont` gives the whole `martin-dupont`.
+fn hyphenated_word_span(text: &str, start: usize, end: usize) -> Option<(usize, usize)> {
+    if !is_word_boundary(text, start, end) {
+        return None;
+    }
+
+    // Extend right over "-letters" groups.
+    let mut new_end = end;
+    while let Some(rest) = text[new_end..].strip_prefix('-') {
+        let letters: usize = rest
+            .chars()
+            .take_while(|c| c.is_alphabetic())
+            .map(char::len_utf8)
+            .sum();
+        if letters == 0 {
+            break;
+        }
+        new_end += 1 + letters;
+    }
+
+    // Extend left over "letters-" groups.
+    let mut new_start = start;
+    while let Some(rest) = text[..new_start].strip_suffix('-') {
+        let letters: usize = rest
+            .chars()
+            .rev()
+            .take_while(|c| c.is_alphabetic())
+            .map(char::len_utf8)
+            .sum();
+        if letters == 0 {
+            break;
+        }
+        new_start -= 1 + letters;
+    }
+
+    Some((new_start, new_end))
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '\''
 }
 
 /// Parse a keyword file: one word per line, skip empty lines and comments (#).
@@ -132,6 +199,32 @@ mod tests {
     }
 
     #[test]
+    fn test_keyword_in_hyphenated_word_masks_whole_word() {
+        let ks = KeywordSet::build(vec![("Martin".to_string(), PiiCategory::Person)]).unwrap();
+        for (text, expected) in [
+            ("vu MARTIN-DUPONT ce jour", "MARTIN-DUPONT"),
+            ("vu Dupont-Martin ce jour", "Dupont-Martin"),
+            ("vu Lévy-Martin-Dupont ce jour", "Lévy-Martin-Dupont"),
+            ("vu Martin-12 ce jour", "Martin"),
+            ("vu Martin- ce jour", "Martin"),
+        ] {
+            let spans = ks.find_spans(text);
+            assert_eq!(spans.len(), 1, "{text}");
+            assert_eq!(&text[spans[0].start..spans[0].end], expected);
+        }
+        // Still not matched inside a larger word.
+        assert!(ks.find_spans("Martinez et Saint-Martine").is_empty());
+    }
+
+    #[test]
+    fn test_accented_letter_is_not_a_boundary() {
+        let ks = KeywordSet::build(vec![("Paule".to_string(), PiiCategory::Person)]).unwrap();
+        assert!(ks.find_spans("douleur de l'épaule").is_empty());
+        assert!(ks.find_spans("Pauleé").is_empty());
+        assert_eq!(ks.find_spans("vu « Paule »").len(), 1);
+    }
+
+    #[test]
     fn test_whitelist() {
         let ws = WhitelistSet::build(vec!["Parkinson".to_string()]).unwrap();
         let protected = ws.find_protected_spans("Maladie de Parkinson");
@@ -140,10 +233,41 @@ mod tests {
     }
 
     #[test]
+    fn test_whitelist_word_inside_hyphenated_word() {
+        let ws = WhitelistSet::build(vec!["Charcot".to_string()]).unwrap();
+        assert_eq!(ws.find_protected_spans("Charcot-Marie-Tooth"), vec![(0, 7)]);
+        assert!(ws.find_protected_spans("Charcotin").is_empty());
+    }
+
+    #[test]
     fn test_parse_keyword_file() {
         let content = "Jean\n# comment\nMarie\n\nPierre\n";
         let words = parse_keyword_file(content);
         assert_eq!(words, vec!["Jean", "Marie", "Pierre"]);
+    }
+
+    #[test]
+    fn test_lowercase_same_offsets() {
+        assert_eq!(lowercase_same_offsets("Dr MARTIN"), "dr martin");
+        assert_eq!(lowercase_same_offsets("HÉLÈNE à Besançon"), "hélène à besançon");
+        // Chars whose lowercase has another UTF-8 length are kept as is.
+        assert_eq!(lowercase_same_offsets("586 \u{2126} É"), "586 \u{2126} é");
+        assert_eq!(lowercase_same_offsets("\u{130}STANBUL"), "\u{130}stanbul");
+    }
+
+    #[test]
+    fn test_offsets_after_length_changing_char() {
+        let ks = KeywordSet::build(vec![("Hélène".to_string(), PiiCategory::Person)]).unwrap();
+        let text = "586 \u{2126} Dr HÉLÈNE";
+        let spans = ks.find_spans(text);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&text[spans[0].start..spans[0].end], "HÉLÈNE");
+
+        let ws = WhitelistSet::build(vec!["Parkinson".to_string()]).unwrap();
+        let text = "\u{130} Parkinson";
+        let protected = ws.find_protected_spans(text);
+        assert_eq!(protected.len(), 1);
+        assert_eq!(&text[protected[0].0..protected[0].1], "Parkinson");
     }
 
     #[test]
