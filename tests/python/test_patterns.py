@@ -324,3 +324,28 @@ class TestCompoundSurname:
     ])
     def test_not_a_name(self, text):
         assert unpii.anonymize(text) == text
+
+
+# ── Paranoid: 3-letter first name after an upper-case surname (issue #11) ────
+
+
+class TestShortFirstNameParanoid:
+    @pytest.mark.parametrize("text,expected", [
+        ("DUPONT Léa, interne", "<PERSON>, interne"),
+        ("TRUCMUCHE Zoé", "<PERSON>"),
+        ("TRUCMUCHE Eva-Lou", "<PERSON>"),
+    ])
+    def test_masked_in_paranoid(self, text, expected):
+        assert unpii.anonymize(text, mode="paranoid") == expected
+
+    def test_standard_unchanged(self):
+        assert unpii.anonymize("TRUCMUCHE Zoé") == "TRUCMUCHE Zoé"
+
+    @pytest.mark.parametrize("text", [
+        "TRUCMUCHE Le patient",
+        "CONCLUSION Les examens sont normaux",
+        "TRAITEMENT Une cure",
+        "SCANNER Pas de lésion",
+    ])
+    def test_short_common_word_not_taken(self, text):
+        assert unpii.anonymize(text, mode="paranoid") == text

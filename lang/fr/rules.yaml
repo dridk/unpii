@@ -19,6 +19,9 @@ PERSON:
     patterns:
       # MAJUSCULE Titlecase (DUPONT Jean) - min 4 lettres chaque mot
       - '\b\p{Lu}{4,}(?:[\s\-'']\p{Lu}+)*\s+\p{Lu}\p{Ll}{3,}(?:[\-]\p{Lu}\p{Ll}{3,})*\b'
+      # MAJUSCULE + prénom court (DUPONT Léa) - liste explicite, pour ne pas masquer
+      # "CONCLUSION Les", "TRAITEMENT Une"...
+      - '\b\p{Lu}{4,}(?:[\s\-'']\p{Lu}+)*\s+(?:Léa|Lea|Eva|Éva|Zoé|Zoe|Léo|Leo|Tom|Luc|Guy|Sam|Ali|Ana|Ian|Isa|Kim|Lou|Noé|Noe|Roy|Tim|Liv|Mia|Mya|Lia|Ève|Eve|Yan|Gil|Jim|Bob|Ben|Dan|Ken|Ted|Joe|Ivo|Ugo|Amy|Aya|Ida|Uma|Pia|Mel)(?:-\p{Lu}\p{Ll}+)*\b'
       # Titlecase MAJUSCULE (Jean DUPONT) - min 4 lettres chaque mot
       - '\b\p{Lu}\p{Ll}{3,}(?:[\-]\p{Lu}\p{Ll}{3,})*\s+\p{Lu}{4,}(?:[\s\-'']\p{Lu}+)*\b'
       # Initiale + Titlecase (J. Jean) - min 4 lettres pour le mot
