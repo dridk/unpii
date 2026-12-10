@@ -10,6 +10,7 @@ Rust core (PyO3/maturin) with rayon parallelism. Rules externalized in YAML.
 - `crates/unpii-core/` — Pure Rust library (no Python/Polars dependency)
 - `crates/unpii-python/` — cdylib: PyO3 bindings (`mask`, `find_spans`, `mask_batch`)
 - `python/unpii/` — Python package (re-exports, `mask_series`/`mask_dataframe` wrappers)
+- `python/unpii/cli/` — `unpii` command (argparse, entry point `unpii.cli:main`). One subcommand = one module exposing `add_parser(subparsers)` and `run(args) -> int`, registered in `COMMANDS` (`anonymize`, `spans`; `bench` planned). Heavy imports go inside `run`.
 - `lang/fr/` — French rules (rules.yaml, names.txt, cities.txt, whitelist.txt)
 - `tests/python/` — pytest test suite
 

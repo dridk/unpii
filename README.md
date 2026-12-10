@@ -1,239 +1,176 @@
 # unpii
 
-High-performance French medical text anonymization library. Rust core with Python bindings.
+[![PyPI](https://img.shields.io/pypi/v/unpii?style=flat-square&color=0d5ba6)](https://pypi.org/project/unpii/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-0d5ba6?style=flat-square&logo=python&logoColor=white)](https://pypi.org/project/unpii/)
+[![Build status](https://img.shields.io/github/actions/workflow/status/dridk/unpii/ci.yml?style=flat-square&branch=main&label=build)](https://github.com/dridk/unpii/actions/workflows/ci.yml)
+![Built with Rust](https://img.shields.io/badge/built%20with-Rust-0d5ba6?style=flat-square&logo=rust&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0d5ba6?style=flat-square)](#license)
 
-Designed to process millions of documents efficiently. Inspired by [Micropot/incognito](https://github.com/Micropot/incognito)
+**Strip personal data out of medical text. Fast enough for millions of documents.**
 
-## Installation
+LLMs are good at anonymizing text, but far too slow and costly to run over millions of documents.
+`unpii` takes the opposite route: a set of regex rules and dictionaries, compiled once and run by a
+Rust core on every CPU core. No model, no GPU, and a whole data warehouse goes through quickly.
 
 ```bash
-pip install unpii
-
-# With Polars support
-pip install unpii[polars]
+echo "Dr Martin né le 12/03/1945, joignable au 06 12 34 56 78" | uvx unpii anonymize
+# → Dr <PERSON> né le <BIRTH_DATE>, joignable au <PHONE>
 ```
 
-## Quick Start
+- **Fast**: a Rust core that spreads the work over every CPU core.
+- **No LLM**: only regex rules and predefined word lists. No model, no GPU, no network.
+- **Medical whitelist**: terms like *Parkinson*, *Alzheimer* or *Verneuil* are never masked.
+- **Configurable**: rules live in plain YAML. French today, ready to be adapted to other languages.
+- **Polars-friendly**: fits into a data science workflow, one call to anonymize a DataFrame column.
+
+## Install
+
+```bash
+pip install unpii            # library + `unpii` command
+pip install "unpii[polars]"  # with DataFrame support
+```
+
+## Python
 
 ```python
 import unpii
 
-text = "Dr Martin au 06 12 34 56 78, email: martin@chu-brest.fr"
+text = "Dr Martin au 06 12 34 56 78"
 
-# Anonymize with placeholders (default)
-unpii.anonymize(text)
-# → "Dr <PERSON> au <PHONE>, email: <EMAIL>"
-
-# Anonymize with stars
-unpii.anonymize(text, style="stars")
-# → "Dr ***** au *****, email: *****"
+unpii.anonymize(text)                           # → "Dr <PERSON> au <PHONE>"
+unpii.anonymize(text, style="stars")            # → "Dr ***** au *****"
+unpii.anonymize(text, ignore_groups=["PHONE"])  # → "Dr <PERSON> au 06 12 34 56 78"
 ```
 
-## Detection Modes
-
-Two detection levels: **standard** (reliable patterns) and **paranoid** (aggressive).
+**You already know the patient's name?** Pass it. Matching is case-insensitive, on whole words:
 
 ```python
-# Standard: titles, known patterns, blacklisted names
-unpii.anonymize("Dr Martin est ici")
-# → "Dr <PERSON> est ici"
-
-unpii.anonymize("DUPONT Jean est ici")
-# → "DUPONT Jean est ici"  (not detected in standard)
-
-# Paranoid: also catches UPPERCASE Titlecase patterns, 5+ digit sequences, loose emails
-unpii.anonymize("DUPONT Jean est ici", mode="paranoid")
-# → "<PERSON> est ici"
+unpii.anonymize("Patiente Zorglub, suivie à la clinique Santé Plus", mask=["zorglub", "Santé Plus"])
+# → "Patiente <PII>, suivie à la clinique <PII>"
 ```
 
-## Custom Words to Mask
-
-Pass additional words to mask per call. Useful when you know the patient's name:
+**Rather mask too much than too little?** Use `mode="paranoid"`:
 
 ```python
-unpii.anonymize("bob dylan est ici", mask=["bob", "dylan"])
-# → "<PII> <PII> est ici"
+text = "Dossier 1234567, voir https://example.org"
+
+unpii.anonymize(text)                   # → "Dossier 1234567, voir https://example.org"
+unpii.anonymize(text, mode="paranoid")  # → "Dossier <NUMBER>, voir <URL>"
 ```
 
-Case-insensitive with word boundary checks:
+**Want to see what would be masked?** `find_spans` is a dry run:
 
 ```python
-unpii.anonymize("Bonjour Bob", mask=["bob"])
-# → "Bonjour <PII>"
+unpii.find_spans("Dr Martin au 06 12 34 56 78")
+# → [Span(start=3, end=9, category="PERSON"), Span(start=13, end=27, category="PHONE")]
 ```
 
-## Ignore Groups
+## DataFrames
 
-Skip specific categories:
-
-```python
-unpii.anonymize("Dr Martin au 06 12 34 56 78", ignore_groups=["PHONE"])
-# → "Dr <PERSON> au 06 12 34 56 78"
-```
-
-## Inspect Detected Spans
-
-Dry-run mode to see what would be masked:
-
-```python
-for span in unpii.find_spans("Dr Martin au 06 12 34 56 78"):
-    print(span)
-# Span(start=3, end=9, category="PERSON")
-# Span(start=13, end=27, category="PHONE")
-```
-
-## DataFrame Integration
-
-`anonymize_dataframe` anonymizes a column in a Polars DataFrame:
+Anonymize a whole [Polars](https://pola.rs) column, in parallel:
 
 ```python
 import polars as pl
 import unpii
 
-df = pl.DataFrame({"text": [
-    "Dr Martin au 06 12 34 56 78",
-    "Email: joe@chu-brest.fr",
-    "Maladie de Parkinson",
-]})
-
-# Anonymize in place (overwrites the column)
-df = unpii.anonymize_dataframe(df, "text")
-# ┌─────────────────────────┐
-# │ text                    │
-# ╞═════════════════════════╡
-# │ Dr <PERSON> au <PHONE>   │
-# │ Email: <EMAIL>           │
-# │ Maladie de Parkinson    │  ← protected by whitelist
-# └─────────────────────────┘
-
-# Write to a new column
-df = unpii.anonymize_dataframe(df, "text", new_column="text_anonymized")
-
-# With options
-df = unpii.anonymize_dataframe(df, "text", style="stars", mode="paranoid", ignore_groups=["PHONE"])
-```
-
-### Per-row words to mask (`mask_from_columns`)
-
-Pass column names whose values are added as words to mask, per row.
-Useful when patient name/city are in structured columns:
-
-```python
 df = pl.DataFrame({
-    "text": ["bob est ici", "alice va bien"],
-    "nom": ["bob", "alice"],
+    "text": ["Zorglub est ici", "Bulgroz va bien"],
+    "nom":  ["zorglub", "bulgroz"],
 })
 
-df = unpii.anonymize_dataframe(df, "text", mask_from_columns=["nom"])
-# ┌─────────────────┬───────┐
-# │ text            ┆ nom   │
-# ╞═════════════════╪═══════╡
-# │ <PII> est ici   ┆ bob   │
-# │ <PII> va bien   ┆ alice │
-# └─────────────────┴───────┘
+df = unpii.anonymize_dataframe(df, "text", mask_from_columns=["nom"], new_column="anon")
+# ┌─────────────────┬─────────┬───────────────┐
+# │ text            ┆ nom     ┆ anon          │
+# ╞═════════════════╪═════════╪═══════════════╡
+# │ Zorglub est ici ┆ zorglub ┆ <PII> est ici │
+# │ Bulgroz va bien ┆ bulgroz ┆ <PII> va bien │
+# └─────────────────┴─────────┴───────────────┘
 ```
 
-### Global words to mask (`mask`)
-
-Words to mask on every row (e.g. the doctor who wrote all reports):
+Rows are processed in parallel on all cores by default. You can set the number of threads:
 
 ```python
-df = unpii.anonymize_dataframe(df, "text", mask=["Dupont", "Cabinet Santé Plus"])
+unpii.set_max_threads(4)  # 0 = all cores
+unpii.get_max_threads()   # → 4
 ```
 
-### Both combined
+## Command line
 
-```python
-df = unpii.anonymize_dataframe(df, "text",
-    mask_from_columns=["nom", "ville"],
-    mask=["Dupont"],
-    style="stars",
-)
+```bash
+unpii anonymize report.txt > report_anon.txt   # one file to stdout
+unpii anonymize *.txt -o out/                  # many files in parallel, one output each
+unpii spans report.txt                         # dry run: START-END, CATEGORY, text
+unpii anonymize --style stars --mode paranoid --ignore PHONE --mask Dupont report.txt
 ```
 
-### Low-level: `anonymize_series`
+Each file is one document, and stdin is read when no file is given.
+Input files are never modified: with several files `-o DIR` is required, and
+`unpii` refuses to write over an input. See `unpii <command> --help` for all options.
 
-Operates on a Polars Series directly:
+## What gets masked
 
-```python
-masked = unpii.anonymize_series(
-    df["text"],
-    mask_from_columns=[df["nom"], df["ville"]],
-    mask=["Dupont"],
-)
-df = df.with_columns(masked.alias("text_anonymized"))
+| Category | Standard | Added by `paranoid` |
+|----------|----------|---------------------|
+| `PERSON` | Title + name, known first and last names | UPPERCASE / Titlecase patterns, initials |
+| `PHONE` | French phone numbers | International numbers |
+| `EMAIL` | Valid emails | Anything with `@` |
+| `DATE` | DD/MM/YYYY, literal months, ISO | |
+| `BIRTH_DATE` | *né(e) le* + date, *date de naissance* + date | |
+| `LOCATION` | Street number + type + name, known cities and regions | Street type + name, without number |
+| `ZIP_CODE` | 5 digits + city name | |
+| `SSN` | French social security number (NIR) | |
+| `IBAN` | French IBAN | |
+| `URL` | | http(s) URLs |
+| `NUMBER` | | 5+ consecutive digits |
+| `PII` | Your own words, passed with `mask=` | |
+
+Each match is replaced by `<CATEGORY>`, or by `*****` with `style="stars"`.
+Medical eponyms are protected by a whitelist, whatever rule matched them.
+
+## Good to know
+
+- **Failures never leak**: if a row cannot be processed, `anonymize_dataframe` writes a null for it
+  (never the unmasked text), keeps going, and emits a `RuntimeWarning` with the row indexes.
+  `anonymize` and `find_spans` raise a `RuntimeError`.
+- **No guarantee**: rule-based detection misses things. Review a sample of your own data before sharing it.
+
+## Contributing
+
+Detection is driven by plain files in [`lang/fr/`](lang/fr):
+improve a rule, add a name, protect a medical term, or start your own language.
+
+| File | What it holds |
+|------|---------------|
+| `rules.yaml` | Regex patterns, grouped by category (`PERSON`, `PHONE`, `DATE`…) and by level (`standard`, `paranoid`) |
+| `names.txt` | First and last names, one per line, masked as `PERSON` |
+| `cities.txt`, `regions.txt` | Places, one per line, masked as `LOCATION` |
+| `whitelist.txt` | Medical terms that must never be masked |
+
+A rule in `rules.yaml` looks like this:
+
+```yaml
+BIRTH_DATE:
+  standard:
+    patterns:
+      # mask only the date, not "né le"
+      - '(?i:née? le)\s+(\d{2}/\d{2}/\d{4})'
 ```
 
-### Batch processing: `anonymize_batch`
+- Without a capturing group `( )`, the whole match is masked.
+- With capturing groups, only the captured parts are masked. Use `(?: )` to group without masking.
+- Patterns use the Rust [regex syntax](https://docs.rs/regex/latest/regex/#syntax): no backreferences, no lookaround.
+- A category can also point to word lists with `blacklist_files`.
 
-Operates on plain Python lists (no Polars dependency):
+Then rebuild and run the tests (you need a [Rust toolchain](https://rustup.rs) installed, not Rust skills):
 
-```python
-results = unpii.anonymize_batch(["Dr Martin ici", "Email: a@b.fr"])
-# → ["Dr <PERSON> ici", "Email: <EMAIL>"]
+```bash
+uv sync
+uv run maturin develop
+uv run pytest tests/python/ -v
 ```
 
-If a text cannot be anonymized because of an internal error, its result is `None` (never the
-unmasked text), the other texts are still processed, and a `RuntimeWarning` lists the row indexes.
-`anonymize` and `find_spans` raise a `RuntimeError` in that case.
-
-## Threading
-
-Control the number of threads used by `anonymize_batch`, `anonymize_series`, and `anonymize_dataframe`:
-
-```python
-unpii.set_max_threads(4)     # Use 4 threads
-unpii.get_max_threads()      # → 4
-unpii.set_max_threads(0)     # Use all available cores (default)
-```
-
-## Categories
-
-| Group | Placeholder | Standard | Paranoid |
-|-------|------------|----------|----------|
-| PERSON | `<PERSON>` | Titles + name, blacklist | UPPERCASE/Titlecase patterns, initials |
-| PHONE | `<PHONE>` | French phone numbers | International numbers |
-| EMAIL | `<EMAIL>` | Valid emails | Anything with `@` |
-| DATE | `<DATE>` | DD/MM/YYYY, literal months, ISO | — |
-| BIRTH_DATE | `<BIRTH_DATE>` | né(e) le + date, date de naissance + date | — |
-| LOCATION | `<LOCATION>` | Street number + type + name, blacklist (cities, regions) | Street type + name (no number) |
-| ZIP_CODE | `<ZIP_CODE>` | 5 digits + city name | — |
-| SSN | `<SSN>` | French social security number (NIR) | — |
-| IBAN | `<IBAN>` | French IBAN | — |
-| URL | `<URL>` | — | http(s) URLs |
-| NUMBER | `<NUMBER>` | — | 5+ consecutive digits |
-| PII | `<PII>` | Custom words passed via `mask=` | — |
-
-## Whitelist
-
-Medical eponyms (Parkinson, Alzheimer, Verneuil...) are protected from masking by a global whitelist, regardless of which group detected them.
-
-## API Reference
-
-```python
-# Single text
-def anonymize(text, *, style="placeholder", mode="standard", ignore_groups=None, mask=None) -> str
-def find_spans(text, *, mode="standard", ignore_groups=None, mask=None) -> list[Span]
-
-# Batch (plain Python lists, no Polars needed)
-def anonymize_batch(texts, *, mask_from_columns=None, mask=None, style="placeholder", mode="standard", ignore_groups=None) -> list[str | None]
-
-# DataFrame (requires polars)
-def anonymize_dataframe(df, column, *, mask_from_columns=None, mask=None, new_column=None, style="placeholder", mode="standard", ignore_groups=None) -> DataFrame
-def anonymize_series(series, *, mask_from_columns=None, mask=None, style="placeholder", mode="standard", ignore_groups=None) -> Series
-
-# Threading
-def set_max_threads(n: int) -> None   # 0 = all cores (default)
-def get_max_threads() -> int
-
-# Span attributes: .start, .end, .category
-```
-
-## Performance
-
-Rust core with compiled regex and Aho-Corasick automata. All rules and dictionaries are embedded in the binary — zero I/O at runtime.
-
-`anonymize_batch`, `anonymize_series`, and `anonymize_dataframe` use rayon for automatic parallelization across all cores.
+**Another language?** Copy `lang/fr/` to `lang/<code>/` and adapt the files. Languages are still
+wired by hand in the Rust core, so open an issue or a pull request and we will plug yours in.
 
 ## License
 
@@ -241,5 +178,6 @@ MIT
 
 ## See also
 
-https://github.com/micropot/incognito
-https://github.com/microsoft/presidio
+- [micropot/incognito](https://github.com/micropot/incognito), which inspired this project
+- [aphp/eds-pseudo](https://github.com/aphp/eds-pseudo)
+- [microsoft/presidio](https://github.com/microsoft/presidio)
