@@ -12,8 +12,6 @@ LLMs are good at masking personal data, but far too slow and costly to run over 
 `unpii` takes the opposite route: a set of regex rules and dictionaries, compiled once and run by a
 Rust core on every CPU core. No model, no GPU, and a whole data warehouse goes through quickly.
 
-> `unpii` does **pseudonymization**, not anonymization: see [Good to know](#good-to-know).
-
 ```bash
 echo "Dr Martin né le 12/03/1945, joignable au 06 12 34 56 78" | uvx unpii mask
 # → Dr <PERSON> né le <BIRTH_DATE>, joignable au <PHONE>
