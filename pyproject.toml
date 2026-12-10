@@ -4,8 +4,8 @@ build-backend = "maturin"
 
 [project]
 name = "unpii"
-version = "0.3.2"
-description = "High-performance medical text anonymization"
+version = "0.4.0"
+description = "High-performance PII masking (pseudonymization) for medical text"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
