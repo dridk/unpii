@@ -134,6 +134,44 @@ Medical eponyms are protected by a whitelist, whatever rule matched them.
   `anonymize` and `find_spans` raise a `RuntimeError`.
 - **No guarantee**: rule-based detection misses things. Review a sample of your own data before sharing it.
 
+## Contributing
+
+Detection is driven by plain files in [`lang/fr/`](lang/fr):
+improve a rule, add a name, protect a medical term, or start your own language.
+
+| File | What it holds |
+|------|---------------|
+| `rules.yaml` | Regex patterns, grouped by category (`PERSON`, `PHONE`, `DATE`…) and by level (`standard`, `paranoid`) |
+| `names.txt` | First and last names, one per line, masked as `PERSON` |
+| `cities.txt`, `regions.txt` | Places, one per line, masked as `LOCATION` |
+| `whitelist.txt` | Medical terms that must never be masked |
+
+A rule in `rules.yaml` looks like this:
+
+```yaml
+BIRTH_DATE:
+  standard:
+    patterns:
+      # mask only the date, not "né le"
+      - '(?i:née? le)\s+(\d{2}/\d{2}/\d{4})'
+```
+
+- Without a capturing group `( )`, the whole match is masked.
+- With capturing groups, only the captured parts are masked. Use `(?: )` to group without masking.
+- Patterns use the Rust [regex syntax](https://docs.rs/regex/latest/regex/#syntax): no backreferences, no lookaround.
+- A category can also point to word lists with `blacklist_files`.
+
+Then rebuild and run the tests (you need a [Rust toolchain](https://rustup.rs) installed, not Rust skills):
+
+```bash
+uv sync
+uv run maturin develop
+uv run pytest tests/python/ -v
+```
+
+**Another language?** Copy `lang/fr/` to `lang/<code>/` and adapt the files. Languages are still
+wired by hand in the Rust core, so open an issue or a pull request and we will plug yours in.
+
 ## License
 
 MIT
