@@ -10,9 +10,9 @@ import argparse
 import os
 import sys
 
-from . import mask, spans
+from . import bench, mask, spans
 
-COMMANDS = [mask, spans]
+COMMANDS = [mask, spans, bench]
 
 
 def build_parser() -> argparse.ArgumentParser:

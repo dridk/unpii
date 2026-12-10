@@ -1,0 +1,45 @@
+"""``unpii bench``: detection metrics against an annotated JSONL file."""
+
+from __future__ import annotations
+
+from ._common import CliError, add_detection_options, check_detection_options, fail, write_stdout
+
+
+def add_parser(subparsers):
+    parser = subparsers.add_parser(
+        "bench",
+        help="score detection against an annotated JSONL file",
+        description=(
+            "Compare detected PII with annotations and print one row of metrics "
+            "per label. FILE holds one JSON document per line: "
+            '{"text": "...", "spans": [{"start": 0, "end": 5, "label": "PERSON"}]}. '
+            "Offsets are character indices, labels are unpii groups. A label "
+            "unknown to the language is only reported for its masked rate."
+        ),
+    )
+    parser.add_argument("file", metavar="FILE", help="annotated JSONL file")
+    parser.add_argument("--json", action="store_true", help="print the rows as JSON instead of a table")
+    add_detection_options(parser)
+    return parser
+
+
+def run(args) -> int:
+    import json
+
+    from ..bench import bench, format_table
+
+    try:
+        check_detection_options(args)
+        try:
+            rows = bench(
+                args.file, mode=args.mode, lang=args.lang,
+                ignore_groups=args.ignore, extra=args.extra,
+            )
+        except OSError as e:
+            raise CliError(f"{args.file}: {e.strerror or e}") from e
+        except ValueError as e:
+            raise CliError(str(e)) from e
+    except CliError as e:
+        return fail(str(e))
+    write_stdout(json.dumps(rows, indent=2) + "\n" if args.json else format_table(rows))
+    return 0

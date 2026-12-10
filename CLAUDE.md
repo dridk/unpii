@@ -10,7 +10,8 @@ Rust core (PyO3/maturin) with rayon parallelism. Rules externalized in YAML.
 - `crates/unpii-core/` — Pure Rust library (no Python/Polars dependency)
 - `crates/unpii-python/` — cdylib: PyO3 bindings (`mask`, `find_spans`, `mask_batch`)
 - `python/unpii/` — Python package (re-exports, `mask_series`/`mask_dataframe` wrappers)
-- `python/unpii/cli/` — `unpii` command (argparse, entry point `unpii.cli:main`). One subcommand = one module exposing `add_parser(subparsers)` and `run(args) -> int`, registered in `COMMANDS` (`mask`, `spans`; `bench` planned). Heavy imports go inside `run`.
+- `python/unpii/bench.py` — `bench` / `bench_to_dataframe`: per-label detection metrics against annotated JSONL (`{"text", "spans": [{"start", "end", "label"}]}`), stdlib only. `bench/convert_ai4privacy.py` produces that format from ai4privacy.
+- `python/unpii/cli/` — `unpii` command (argparse, entry point `unpii.cli:main`). One subcommand = one module exposing `add_parser(subparsers)` and `run(args) -> int`, registered in `COMMANDS` (`mask`, `spans`, `bench`). Heavy imports go inside `run`.
 - `lang/fr/` — French rules (rules.yaml, names.txt, cities.txt, regions.txt, whitelist.txt)
 - `lang/en/` — English rules (rules.yaml only, no word lists: PERSON, BIRTH_DATE, LOCATION, PHONE, EMAIL, DATE, IBAN, URL). Street/title abbreviations are deliberately case-sensitive or restricted (MS, MR, CT, Dr are medical terms).
 - `tests/python/` — pytest test suite

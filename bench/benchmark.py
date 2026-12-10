@@ -7,31 +7,8 @@ import time
 
 from datasets import load_dataset
 
+from convert_ai4privacy import LABEL_MAP
 from metrics import EvalResult, MatchResult, check_leakage, check_removal, match_spans, print_report
-
-# ── Dataset label → unified category mapping ─────────────────────────────────
-
-LABEL_MAP: dict[str, str] = {
-    "GIVENNAME1": "PERSON",
-    "GIVENNAME2": "PERSON",
-    "LASTNAME1": "PERSON",
-    "LASTNAME2": "PERSON",
-    "LASTNAME3": "PERSON",
-    "TITLE": "PERSON",
-    "TEL": "PHONE",
-    "EMAIL": "EMAIL",
-    "DATE": "DATE",
-    "TIME": "DATE",
-    "BOD": "BIRTH_DATE",
-    "ADDRESS": "LOCATION",
-    "STREET": "LOCATION",
-    "CITY": "LOCATION",
-    "BUILDING": "LOCATION",
-    "STATE": "LOCATION",
-    "COUNTRY": "LOCATION",
-    "POSTCODE": "ZIP_CODE",
-    "SOCIALNUMBER": "SSN",
-}
 
 # eds-pseudo label → unified category
 EDS_LABEL_MAP: dict[str, str] = {
@@ -81,7 +58,7 @@ class UnpiiEngine:
         return [{"start": s.start, "end": s.end, "category": s.category} for s in spans]
 
     def anonymize(self, text: str) -> str:
-        return self._unpii.anonymize(text, mode=self.mode)
+        return self._unpii.mask(text, mode=self.mode)
 
 
 class _EdsBaseEngine:
@@ -347,7 +324,7 @@ def run_throughput_benchmark(
     if "unpii" in engines:
         import unpii
         t0 = time.perf_counter()
-        unpii.anonymize_batch(texts, mode=mode)
+        unpii.mask_batch(texts, mode=mode)
         elapsed = time.perf_counter() - t0
         parallel["unpii"] = num_docs / elapsed if elapsed > 0 else 0
 

@@ -123,6 +123,41 @@ Each file is one document, and stdin is read when no file is given.
 Input files are never modified: with several files `-o DIR` is required, and
 `unpii` refuses to write over an input. See `unpii <command> --help` for all options.
 
+## Benchmark
+
+`unpii bench` scores detection against an annotated JSONL file, one document
+per line, with character offsets and unpii groups as labels:
+
+```json
+{"text": "Dr Martin au 06 12 34 56 78", "spans": [{"start": 3, "end": 9, "label": "PERSON"}, {"start": 13, "end": 27, "label": "PHONE"}]}
+```
+
+```bash
+unpii bench data.jsonl                     # one row of metrics per label
+unpii bench data.jsonl --mode paranoid --json
+```
+
+```python
+unpii.bench("data.jsonl")                  # list of dicts, one per label + TOTAL
+unpii.bench(docs, mode="paranoid")         # or an iterable of {"text", "spans"} dicts
+unpii.bench_to_dataframe("data.jsonl")     # same rows as a Polars DataFrame
+```
+
+- `tp`, `fp`, `fn`, `precision`, `recall`, `f1`: a detection matches an annotated
+  span of the same label when they overlap enough (IoU ≥ 0.5, see `iou=`).
+- `masked`: share of annotated spans entirely covered by detections, whatever
+  their label. A name masked as `<LOCATION>` is a miss for `PERSON` but is masked.
+- A label the language does not declare (`OTHER`, ...) only gets `support` and
+  `masked`, and detections over it are not counted as false positives.
+
+`bench/convert_ai4privacy.py` writes this format from
+[ai4privacy/pii-masking-300k](https://huggingface.co/datasets/ai4privacy/pii-masking-300k):
+
+```bash
+uv run --with datasets python bench/convert_ai4privacy.py -o fr.jsonl
+unpii bench fr.jsonl
+```
+
 ## What gets masked
 
 The French rules (`lang="fr"`):
