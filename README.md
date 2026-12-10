@@ -17,12 +17,11 @@ echo "Dr Martin né le 12/03/1945, joignable au 06 12 34 56 78" | uvx unpii anon
 # → Dr <PERSON> né le <BIRTH_DATE>, joignable au <PHONE>
 ```
 
-Nothing to install: [uvx](https://docs.astral.sh/uv/) fetches `unpii` and runs it.
-
-- **Fast**: Rust core, every core used on batches, no I/O at runtime.
-- **Medical-aware**: *Parkinson*, *Alzheimer*, *Verneuil*… stay readable.
-- **Predictable**: rules and dictionaries, no model, no GPU, no network.
-- **Simple**: one function in Python, one command in the terminal.
+- **Fast**: a Rust core that spreads the work over every CPU core.
+- **No LLM**: only regex rules and predefined word lists. No model, no GPU, no network.
+- **Medical whitelist**: terms like *Parkinson*, *Alzheimer* or *Verneuil* are never masked.
+- **Configurable**: rules live in plain YAML. French today, ready to be adapted to other languages.
+- **Polars-friendly**: fits into a data science workflow, one call to anonymize a DataFrame column.
 
 ## Install
 
