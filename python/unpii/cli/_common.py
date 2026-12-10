@@ -5,23 +5,8 @@ from __future__ import annotations
 import argparse
 import sys
 
-GROUPS = (
-    "PERSON", "PHONE", "EMAIL", "DATE", "BIRTH_DATE", "LOCATION",
-    "ZIP_CODE", "SSN", "IBAN", "URL", "NUMBER",
-)
-
-
 class CliError(Exception):
     """A runtime failure to report on stderr with exit code 1."""
-
-
-def _group(value: str) -> str:
-    group = value.upper()
-    if group not in GROUPS:
-        raise argparse.ArgumentTypeError(
-            f"unknown group {value!r} (choose from {', '.join(GROUPS)})"
-        )
-    return group
 
 
 def add_detection_options(parser: argparse.ArgumentParser) -> None:
@@ -30,13 +15,36 @@ def add_detection_options(parser: argparse.ArgumentParser) -> None:
         help="detection level (default: standard)",
     )
     parser.add_argument(
-        "--ignore", metavar="GROUP", type=_group, action="append", default=[],
-        help="group to leave untouched, repeatable (%s)" % ", ".join(GROUPS),
+        "--ignore", metavar="GROUP", type=str.upper, action="append", default=[],
+        help="group to leave untouched, repeatable (PERSON, PHONE, EMAIL, DATE, ...; "
+             "the available groups depend on --lang)",
     )
     parser.add_argument(
         "--mask", metavar="WORD", action="append", default=[],
         help="extra word to mask, repeatable",
     )
+
+
+    parser.add_argument(
+        "--lang", metavar="CODE", default="fr",
+        help="language of the detection rules (default: fr)",
+    )
+
+
+def check_detection_options(args) -> None:
+    """Validate --lang and --ignore against what the library embeds."""
+    from .. import groups, languages
+
+    available = languages()
+    if args.lang.lower() not in available:
+        raise CliError(f"unknown language {args.lang!r} (choose from {', '.join(available)})")
+    known = groups(args.lang)
+    for group in args.ignore:
+        if group not in known:
+            raise CliError(
+                f"unknown group {group!r} for language {args.lang!r} "
+                f"(choose from {', '.join(known)})"
+            )
 
 
 def read_text(path: str) -> str:

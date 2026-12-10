@@ -35,6 +35,14 @@ impl PiiCategory {
         }
     }
 
+    /// Bare label, as written in rules.yaml ("PERSON", "BIRTH_DATE", "URL").
+    pub fn label(&self) -> String {
+        match self {
+            PiiCategory::Custom(s) => s.clone(),
+            other => other.placeholder().trim_matches(|c| c == '<' || c == '>').to_string(),
+        }
+    }
+
     /// Priority for overlap resolution: lower = higher priority.
     /// More specific categories (BIRTHDATE) beat generic ones (DATE).
     pub fn priority(&self) -> u8 {

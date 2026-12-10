@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use std::ffi::CString;
 
-use pyo3::exceptions::{PyRuntimeError, PyRuntimeWarning};
+use pyo3::exceptions::{PyRuntimeError, PyRuntimeWarning, PyValueError};
 use pyo3::prelude::*;
 use rayon::prelude::*;
 use unpii_core::{Engine, MaskMode, MaskOptions, PiiCategory, Span};
@@ -59,6 +59,11 @@ fn parse_opts(style: &str, mode: &str, ignore_groups: Option<Vec<String>>, mask:
     }
 }
 
+/// Engine of an embedded language; an unknown code is a `ValueError`.
+fn engine_for(lang: &str) -> PyResult<&'static Engine> {
+    Engine::for_lang(lang).map_err(PyValueError::new_err)
+}
+
 /// A panic in the engine becomes a regular `RuntimeError` (catchable with
 /// `except Exception`) instead of pyo3's `PanicException`.
 fn internal_error(msg: String) -> PyErr {
@@ -66,28 +71,30 @@ fn internal_error(msg: String) -> PyErr {
 }
 
 #[pyfunction]
-#[pyo3(signature = (text, *, style="placeholder", mode="standard", ignore_groups=None, mask=None))]
+#[pyo3(signature = (text, *, style="placeholder", mode="standard", ignore_groups=None, mask=None, lang="fr"))]
 fn anonymize(
     text: &str,
     style: &str,
     mode: &str,
     ignore_groups: Option<Vec<String>>,
     mask: Option<Vec<String>>,
+    lang: &str,
 ) -> PyResult<String> {
-    let engine = Engine::default_engine();
+    let engine = engine_for(lang)?;
     let opts = parse_opts(style, mode, ignore_groups, mask);
     engine.try_mask(text, &opts).map_err(internal_error)
 }
 
 #[pyfunction]
-#[pyo3(signature = (text, *, mode="standard", ignore_groups=None, mask=None))]
+#[pyo3(signature = (text, *, mode="standard", ignore_groups=None, mask=None, lang="fr"))]
 fn find_spans(
     text: &str,
     mode: &str,
     ignore_groups: Option<Vec<String>>,
     mask: Option<Vec<String>>,
+    lang: &str,
 ) -> PyResult<Vec<PySpan>> {
-    let engine = Engine::default_engine();
+    let engine = engine_for(lang)?;
     let opts = parse_opts("placeholder", mode, ignore_groups, mask);
     let spans = engine.try_find_spans(text, &opts).map_err(internal_error)?;
 
@@ -114,7 +121,7 @@ fn find_spans(
 }
 
 #[pyfunction]
-#[pyo3(signature = (texts, *, mask_from_columns=None, mask=None, style="placeholder", mode="standard", ignore_groups=None))]
+#[pyo3(signature = (texts, *, mask_from_columns=None, mask=None, style="placeholder", mode="standard", ignore_groups=None, lang="fr"))]
 fn anonymize_batch(
     py: Python<'_>,
     texts: Vec<Option<String>>,
@@ -123,8 +130,9 @@ fn anonymize_batch(
     style: &str,
     mode: &str,
     ignore_groups: Option<Vec<String>>,
+    lang: &str,
 ) -> PyResult<Vec<Option<String>>> {
-    let engine = Engine::default_engine();
+    let engine = engine_for(lang)?;
     let base_opts = parse_opts(style, mode, ignore_groups, mask);
     let mask_cols = mask_from_columns.unwrap_or_default();
 
@@ -226,11 +234,26 @@ fn get_max_threads() -> usize {
     MAX_THREADS.load(Ordering::Relaxed)
 }
 
+/// Codes of the languages embedded in the library.
+#[pyfunction]
+fn languages() -> Vec<&'static str> {
+    Engine::languages()
+}
+
+/// PII groups a language can detect, sorted.
+#[pyfunction]
+#[pyo3(signature = (lang="fr"))]
+fn groups(lang: &str) -> PyResult<Vec<String>> {
+    Ok(engine_for(lang)?.groups().iter().map(|c| c.label()).collect())
+}
+
 #[pymodule]
 fn unpii(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(anonymize, m)?)?;
     m.add_function(wrap_pyfunction!(find_spans, m)?)?;
     m.add_function(wrap_pyfunction!(anonymize_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(languages, m)?)?;
+    m.add_function(wrap_pyfunction!(groups, m)?)?;
     m.add_function(wrap_pyfunction!(set_max_threads, m)?)?;
     m.add_function(wrap_pyfunction!(get_max_threads, m)?)?;
     m.add_class::<PySpan>()?;

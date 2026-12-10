@@ -1,0 +1,87 @@
+# English rule set, regex only.
+# No name or place lists yet: PERSON and LOCATION are detected from context
+# (title, labelled field, street address), not from the word alone.
+
+PERSON:
+  standard:
+    patterns:
+      # Title + initials + up to 3 capitalised words: Dr. Smith, Mrs Jane Doe, Prof. J. R. Hartley.
+      # Titles are case-sensitive on purpose: MS and MR are medical abbreviations.
+      - '\b(?:Doctor|Dr|Professor|Prof|Mr|Mrs|Ms|Miss|Mx)\b\.?[ \t]+((?:\p{Lu}\.[ \t]*)*\p{Lu}[\p{L}''’\-]+(?:[ \t]+\p{Lu}[\p{L}''’\-]+){0,2})'
+      # Labelled field: "Last Name: Smith", "Patient: Smith, John", "Full name: ..."
+      # (same line; stops before a following label such as "DOB:")
+      - '(?i:\b(?:(?:last|family|maiden|full|patient)[ \t]+name|surname|patient))[ \t]*:[ \t]*(?:(\p{Lu}[\p{L}''’.\-]*(?:,?[ \t]+\p{Lu}[\p{L}''’.\-]*){0,3}?)[ \t|;,]+(?i:first|last|middle|given|family|maiden|surname|name|dob|d\.o\.b|date|born|birth|sex|gender|age|mrn|ssn|nhs|address|phone|tel|email|id)\b[^:\n]{0,25}:|(\p{Lu}[\p{L}''’.\-]*(?:,?[ \t]+\p{Lu}[\p{L}''’.\-]*){0,3}))'
+      # Labelled field: "First Name: John", "Given name: ..."
+      - '(?i:\b(?:first|given|middle)[ \t]+name)[ \t]*:[ \t]*(?:(\p{Lu}[\p{L}''’.\-]*(?:,?[ \t]+\p{Lu}[\p{L}''’.\-]*){0,3}?)[ \t|;,]+(?i:first|last|middle|given|family|maiden|surname|name|dob|d\.o\.b|date|born|birth|sex|gender|age|mrn|ssn|nhs|address|phone|tel|email|id)\b[^:\n]{0,25}:|(\p{Lu}[\p{L}''’.\-]*(?:,?[ \t]+\p{Lu}[\p{L}''’.\-]*){0,3}))'
+      # Bare "Name: John Smith" at the start of a line or after a separator
+      - '(?m:^|[|;,\t])[ \t]*(?i:name)[ \t]*:[ \t]*(?:(\p{Lu}[\p{L}''’.\-]*(?:,?[ \t]+\p{Lu}[\p{L}''’.\-]*){0,3}?)[ \t|;,]+(?i:first|last|middle|given|family|maiden|surname|name|dob|d\.o\.b|date|born|birth|sex|gender|age|mrn|ssn|nhs|address|phone|tel|email|id)\b[^:\n]{0,25}:|(\p{Lu}[\p{L}''’.\-]*(?:,?[ \t]+\p{Lu}[\p{L}''’.\-]*){0,3}))'
+  paranoid:
+    patterns:
+      # SMITH, John
+      - '\b\p{Lu}{3,}(?:[\-'']\p{Lu}+)*,[ \t]+\p{Lu}\p{Ll}{2,}(?:-\p{Lu}\p{Ll}+)*\b'
+
+BIRTH_DATE:
+  standard:
+    patterns:
+      # DOB / D.O.B. / date of birth / birthdate / born (on) + a date in any DATE format
+      - '(?i)\b(?:d\.?o\.?b\b\.?|date[ \t]+of[ \t]+birth|birth[ \t]?date|birthday|born(?:[ \t]+on)?)[ \t]*[:\-]?[ \t]*((?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|[12]\d|3[01])[/\-.](?:(?:19|20)\d{2}|\d{2})|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?,?\s+(?:19|20)\d{2}|(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?,?\s+(?:19|20)\d{2})\b'
+
+LOCATION:
+  standard:
+    patterns:
+      # 123 Main Street / 221B Baker St. / 45 West 21st Street, Apt 4B, New York, NY 10010
+      # (street words must be capitalised or ordinals; a full stop is kept after a full word)
+      - '\b\d{1,6}[A-Za-z]?[ \t]+(?:(?:\p{Lu}[\p{L}''’.\-]*|\d+(?:st|nd|rd|th))[ \t]+){1,4}?(?:(?i:street|avenue|boulevard|road|drive|lane|terrace|highway|parkway|crescent)\b|(?:Court|Place|Square|Way|Circle|Close|Trail)\b|(?:St|Ave|Blvd|Rd|Ln|Pl|Ter|Hwy|Pkwy)\b\.?)(?:[ \t]+(?:N|S|E|W|NE|NW|SE|SW)\b)?(?:,?[ \t]+(?i:apt|apartment|suite|ste|unit|flat)\b\.?[ \t]*#?[A-Za-z0-9\-]+|,?[ \t]+#[ \t]?[A-Za-z0-9\-]+)?(?:,[ \t]*\p{Lu}[\p{L}.''’\-]+(?:[ \t]+\p{Lu}[\p{L}.''’\-]+){0,2},[ \t]*\p{Lu}{2}\b(?:[ \t]+\d{5}(?:-\d{4})?\b)?)?'
+      # Dr / Ct / Cir / Sq are also "doctor", "CT scan"...: street types only
+      # when a "City, ST" follows (12 Oak Dr, Salem, OR 97301)
+      - '\b\d{1,6}[A-Za-z]?[ \t]+(?:(?:\p{Lu}[\p{L}''’.\-]*|\d+(?:st|nd|rd|th))[ \t]+){1,4}?(?:Dr|Ct|Cir|Sq)\b\.?(?:[ \t]+(?:N|S|E|W|NE|NW|SE|SW)\b)?(?:,?[ \t]+(?i:apt|apartment|suite|ste|unit|flat)\b\.?[ \t]*#?[A-Za-z0-9\-]+|,?[ \t]+#[ \t]?[A-Za-z0-9\-]+)?,[ \t]*\p{Lu}[\p{L}.''’\-]+(?:[ \t]+\p{Lu}[\p{L}.''’\-]+){0,2},[ \t]*\p{Lu}{2}\b(?:[ \t]+\d{5}(?:-\d{4})?\b)?'
+      # City, ST 12345
+      - '\b\p{Lu}[\p{L}.''’\-]+(?:[ \t]+\p{Lu}[\p{L}.''’\-]+){0,2},[ \t]*\p{Lu}{2}[ \t]+\d{5}(?:-\d{4})?\b'
+      # P.O. Box 1234
+      - '(?i)\bP\.?[ \t]?O\.?[ \t]?Box[ \t]+\d+'
+  paranoid:
+    patterns:
+      # Street name without a number: Baker Street
+      - '\b(?:\p{Lu}[\p{L}''’.\-]*[ \t]+){1,3}(?:Street|Avenue|Boulevard|Road|Drive|Lane|Court|Square|Terrace|Highway|Parkway)\b'
+
+PHONE:
+  standard:
+    patterns:
+      # International: +44 20 7946 0958, +1 (415) 555-2671
+      - '\+\d{1,3}[\s.\-]?(?:\(\d{1,4}\)[\s.\-]?)?\d[\s.\-\d]{5,13}\d'
+      # North American: (415) 555-2671, 415-555-2671, 415.555.2671
+      - '(?:\(\d{3}\)\s?|\b\d{3}[\s.\-])\d{3}[\s.\-]\d{4}\b'
+
+EMAIL:
+  standard:
+    patterns:
+      - '(?i)[a-zA-Z0-9_%+\-][a-zA-Z0-9._%+\-]*@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}'
+  paranoid:
+    patterns:
+      # Anything containing an @
+      - '\S+@\S+'
+
+DATE:
+  standard:
+    patterns:
+      # YYYY-MM-DD (ISO) with optional Thh:mm:ss
+      - '\b(?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?\b'
+      # MM/DD/YYYY or DD/MM/YYYY, 2 or 4 digit year
+      - '\b(?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|[12]\d|3[01])[/\-.](?:(?:19|20)\d{2}|\d{2})\b'
+      # March 12, 2024 / Mar 12th 2024 / March 12
+      - '(?i)\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?(?:,?\s+(?:19|20)\d{2})?\b'
+      # 12 March 2024 / 12th of March
+      - '(?i)\b(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?(?:,?\s+(?:19|20)\d{2}\b)?'
+      # March 2024
+      - '(?i)\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(?:19|20)\d{2}\b'
+
+IBAN:
+  standard:
+    patterns:
+      # Any country: GB29 NWBK 6016 1331 9268 19, DE89370400440532013000
+      - '\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?\b'
+
+URL:
+  paranoid:
+    patterns:
+      - '(?i)https?://[^\s<>\"''\)\]]{3,}'

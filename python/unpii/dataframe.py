@@ -11,6 +11,7 @@ def anonymize_series(
     style: str = "placeholder",
     mode: str = "standard",
     ignore_groups: list[str] | None = None,
+    lang: str = "fr",
 ):
     """Anonymize PII in a Polars Series. Returns a new Series.
 
@@ -22,6 +23,7 @@ def anonymize_series(
         style: "placeholder" or "stars".
         mode: "standard" or "paranoid".
         ignore_groups: PII categories to skip.
+        lang: Language of the rules, one of ``unpii.languages()``.
     """
     import polars as pl
 
@@ -38,6 +40,7 @@ def anonymize_series(
         style=style,
         mode=mode,
         ignore_groups=ignore_groups,
+        lang=lang,
     )
 
     return pl.Series(series.name, results)
@@ -53,6 +56,7 @@ def anonymize_dataframe(
     style: str = "placeholder",
     mode: str = "standard",
     ignore_groups: list[str] | None = None,
+    lang: str = "fr",
 ):
     """Anonymize PII in a DataFrame column. Returns a new DataFrame.
 
@@ -66,6 +70,7 @@ def anonymize_dataframe(
         style: "placeholder" or "stars".
         mode: "standard" or "paranoid".
         ignore_groups: PII categories to skip.
+        lang: Language of the rules, one of ``unpii.languages()``.
     """
     col_series = None
     if mask_from_columns:
@@ -78,6 +83,7 @@ def anonymize_dataframe(
         style=style,
         mode=mode,
         ignore_groups=ignore_groups,
+        lang=lang,
     )
 
     target = new_column or column

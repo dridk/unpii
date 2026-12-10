@@ -89,9 +89,39 @@ class TestAnonymize:
 
     def test_ignore_unknown_group(self, capsys, stdin):
         stdin(TEXT)
-        with pytest.raises(SystemExit) as exc:
-            main(["anonymize", "--ignore", "PHONEE"])
-        assert exc.value.code == 2
+        code, out, err = run(capsys, "anonymize", "--ignore", "PHONEE")
+        assert code == 1
+        assert out == ""
+        assert "PHONEE" in err and "PHONE," in err
+
+    def test_lang(self, capsys, stdin):
+        text = "Dr Martin, john.doe@example.org"
+        stdin(text)
+        code, out, _ = run(capsys, "anonymize", "--lang", "en")
+        assert code == 0
+        assert out == "Dr <PERSON>, <EMAIL>"
+
+    def test_lang_unknown(self, capsys, stdin):
+        stdin(TEXT)
+        code, out, err = run(capsys, "anonymize", "--lang", "xx")
+        assert code == 1
+        assert out == ""
+        assert "'xx'" in err and "fr, en" in err
+
+    def test_ignore_group_absent_from_language(self, capsys, stdin):
+        stdin(TEXT)
+        code, out, err = run(capsys, "anonymize", "--lang", "en", "--ignore", "SSN")
+        assert code == 1
+        assert out == ""
+        assert "SSN" in err and "EMAIL" in err
+
+    def test_lang_many_files_to_dir(self, capsys, tmp_path):
+        f = tmp_path / "note.txt"
+        f.write_text("Dr Martin, john.doe@example.org", encoding="utf-8")
+        out_dir = tmp_path / "out"
+        code, _, _ = run(capsys, "anonymize", "--lang", "en", str(f), "-o", str(out_dir))
+        assert code == 0
+        assert (out_dir / "note.txt").read_text(encoding="utf-8") == "Dr <PERSON>, <EMAIL>"
 
     def test_mask(self, capsys, stdin):
         text = "le projet Zorglub avance"
@@ -217,6 +247,19 @@ class TestSpans:
         _, out, _ = run(capsys, "spans", "--ignore", "PHONE")
         assert "PHONE" not in out
         assert "PERSON" in out
+
+    def test_lang(self, capsys, stdin):
+        stdin("Dr Martin, john.doe@example.org")
+        code, out, _ = run(capsys, "spans", "--lang", "en")
+        assert code == 0
+        assert out == "3-9\tPERSON\tMartin\n11-31\tEMAIL\tjohn.doe@example.org\n"
+
+    def test_lang_unknown(self, capsys, stdin):
+        stdin(TEXT)
+        code, out, err = run(capsys, "spans", "--lang", "xx")
+        assert code == 1
+        assert out == ""
+        assert "'xx'" in err
 
     def test_newline_in_span_is_escaped(self, capsys, stdin):
         stdin("a\nb")

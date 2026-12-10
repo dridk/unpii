@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 
-from ._common import CliError, add_detection_options, fail, read_text, write_stdout
+from ._common import (
+    CliError, add_detection_options, check_detection_options, fail, read_text, write_stdout,
+)
 
 # Files read, masked (in parallel) and written per round: bounds memory.
 BATCH_SIZE = 1000
@@ -38,6 +40,7 @@ def run(args) -> int:
     if len(files) > 1 and not args.output_dir:
         args.parser.error("several input files: use -o DIR to write one output per file")
     try:
+        check_detection_options(args)
         if args.output_dir:
             _to_directory(files, args)
         else:
@@ -53,7 +56,7 @@ def _to_stdout(path, args) -> None:
     text = read_text(path)
     write_stdout(anonymize(
         text, style=args.style, mode=args.mode,
-        ignore_groups=args.ignore, mask=args.mask,
+        ignore_groups=args.ignore, mask=args.mask, lang=args.lang,
     ))
 
 
@@ -71,7 +74,7 @@ def _to_directory(files, args) -> None:
         texts = [read_text(path) for path in files[i:i + BATCH_SIZE]]
         results = anonymize_batch(
             texts, style=args.style, mode=args.mode,
-            ignore_groups=args.ignore, mask=args.mask,
+            ignore_groups=args.ignore, mask=args.mask, lang=args.lang,
         )
         for target, result in zip(targets[i:i + BATCH_SIZE], results):
             try:
