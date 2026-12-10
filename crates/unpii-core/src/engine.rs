@@ -7,20 +7,47 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 // Embedded default language: French
-const FR_RULES: &str = include_str!("../../../lang/fr/rules.yaml");
-const FR_NAMES: &str = include_str!("../../../lang/fr/names.txt");
-const FR_CITIES: &str = include_str!("../../../lang/fr/cities.txt");
-const FR_REGIONS: &str = include_str!("../../../lang/fr/regions.txt");
-const FR_WHITELIST: &str = include_str!("../../../lang/fr/whitelist.txt");
+/// One language embedded in the binary: its rules, keyword files and the
+/// engine compiled from them on first use.
+struct Language {
+    code: &'static str,
+    rules: &'static str,
+    /// (file name as referenced in rules.yaml, content)
+    files: &'static [(&'static str, &'static str)],
+    engine: OnceLock<Engine>,
+}
+
+static LANGUAGES: [Language; 2] = [
+    Language {
+        code: "fr",
+        rules: include_str!("../../../lang/fr/rules.yaml"),
+        files: &[
+            ("names.txt", include_str!("../../../lang/fr/names.txt")),
+            ("cities.txt", include_str!("../../../lang/fr/cities.txt")),
+            ("regions.txt", include_str!("../../../lang/fr/regions.txt")),
+            ("whitelist.txt", include_str!("../../../lang/fr/whitelist.txt")),
+        ],
+        engine: OnceLock::new(),
+    },
+    Language {
+        code: "en",
+        rules: include_str!("../../../lang/en/rules.yaml"),
+        files: &[],
+        engine: OnceLock::new(),
+    },
+];
+
+/// Language used when none is given.
+pub const DEFAULT_LANG: &str = "fr";
 
 /// The compiled anonymization engine. Thread-safe, immutable after init.
 pub struct Engine {
     rules: RuleSet,
     blacklists: Vec<KeywordSet>,
     whitelist: Option<WhitelistSet>,
+    /// Categories declared by the language rules, sorted by label.
+    groups: Vec<PiiCategory>,
 }
-
-static DEFAULT_ENGINE: OnceLock<Engine> = OnceLock::new();
 
 /// Options for a mask/find_spans call.
 pub struct MaskOptions {
@@ -44,35 +71,62 @@ impl Default for MaskOptions {
 impl Engine {
     /// Get the default engine (French, embedded). Compiled once on first call.
     pub fn default_engine() -> &'static Engine {
-        DEFAULT_ENGINE.get_or_init(|| {
-            Self::build_fr().expect("Failed to build default French engine")
-        })
+        Self::for_lang(DEFAULT_LANG).expect("default language is embedded")
     }
 
-    fn build_fr() -> Result<Engine, String> {
-        let parsed = ParsedRules::from_yaml(FR_RULES)?;
+    /// Get the engine of an embedded language by its code ("fr", "en"; case
+    /// insensitive). Compiled once per language on first call.
+    pub fn for_lang(code: &str) -> Result<&'static Engine, String> {
+        let lang = LANGUAGES
+            .iter()
+            .find(|l| l.code.eq_ignore_ascii_case(code))
+            .ok_or_else(|| {
+                format!(
+                    "unknown language {:?} (available: {})",
+                    code,
+                    Self::languages().join(", ")
+                )
+            })?;
+        Ok(lang.engine.get_or_init(|| {
+            Self::build(lang.rules, lang.files)
+                .unwrap_or_else(|e| panic!("Failed to build embedded engine {:?}: {}", lang.code, e))
+        }))
+    }
+
+    /// Codes of the embedded languages.
+    pub fn languages() -> Vec<&'static str> {
+        LANGUAGES.iter().map(|l| l.code).collect()
+    }
+
+    /// Categories this engine can detect, sorted by label.
+    pub fn groups(&self) -> &[PiiCategory] {
+        &self.groups
+    }
+
+    fn build(rules_yaml: &str, files: &[(&str, &str)]) -> Result<Engine, String> {
+        let parsed = ParsedRules::from_yaml(rules_yaml)?;
         let rules = RuleSet::compile(&parsed)?;
+        let file = |name: &str| -> Result<&str, String> {
+            files
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, content)| *content)
+                .ok_or_else(|| format!("keyword file {:?} is referenced by the rules but not embedded", name))
+        };
 
-        // Build blacklists from the parsed group definitions
+        let mut groups: Vec<PiiCategory> = parsed.groups.iter().map(|g| g.category.clone()).collect();
+        groups.sort_by_key(|c| c.label());
+
         let mut blacklists = Vec::new();
-        let file_contents = resolve_files_fr();
-
         for group in &parsed.groups {
             let mut words = Vec::new();
-            // Standard blacklist files
-            for file_name in &group.standard_blacklist_files {
-                if let Some(content) = file_contents.get(file_name.as_str()) {
-                    for word in parse_keyword_file(content) {
-                        words.push((word, group.category.clone()));
-                    }
-                }
-            }
-            // Paranoid blacklist files
-            for file_name in &group.paranoid_blacklist_files {
-                if let Some(content) = file_contents.get(file_name.as_str()) {
-                    for word in parse_keyword_file(content) {
-                        words.push((word, group.category.clone()));
-                    }
+            for file_name in group
+                .standard_blacklist_files
+                .iter()
+                .chain(&group.paranoid_blacklist_files)
+            {
+                for word in parse_keyword_file(file(file_name)?) {
+                    words.push((word, group.category.clone()));
                 }
             }
             if let Some(ks) = KeywordSet::build(words) {
@@ -80,12 +134,9 @@ impl Engine {
             }
         }
 
-        // Build whitelist
         let mut whitelist_words = Vec::new();
         for file_name in &parsed.whitelist_files {
-            if let Some(content) = file_contents.get(file_name.as_str()) {
-                whitelist_words.extend(parse_keyword_file(content));
-            }
+            whitelist_words.extend(parse_keyword_file(file(file_name)?));
         }
         let whitelist = WhitelistSet::build(whitelist_words);
 
@@ -93,6 +144,7 @@ impl Engine {
             rules,
             blacklists,
             whitelist,
+            groups,
         })
     }
 
@@ -195,14 +247,74 @@ fn catch_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     })
 }
 
-/// Map embedded file names to their content for French.
-fn resolve_files_fr() -> std::collections::HashMap<&'static str, &'static str> {
-    let mut m = std::collections::HashMap::new();
-    m.insert("names.txt", FR_NAMES);
-    m.insert("cities.txt", FR_CITIES);
-    m.insert("regions.txt", FR_REGIONS);
-    m.insert("whitelist.txt", FR_WHITELIST);
-    m
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    fn labels(engine: &Engine) -> Vec<String> {
+        engine.groups().iter().map(|c| c.label()).collect()
+    }
+
+    #[test]
+    fn default_engine_is_french() {
+        assert!(std::ptr::eq(Engine::default_engine(), Engine::for_lang("fr").unwrap()));
+    }
+
+    #[test]
+    fn code_is_case_insensitive() {
+        assert!(std::ptr::eq(Engine::for_lang("FR").unwrap(), Engine::for_lang("fr").unwrap()));
+    }
+
+    #[test]
+    fn unknown_language_lists_the_available_ones() {
+        let err = Engine::for_lang("xx").err().unwrap();
+        assert!(err.contains("\"xx\""), "{err}");
+        assert!(err.contains("fr, en"), "{err}");
+    }
+
+    #[test]
+    fn languages_lists_embedded_codes() {
+        assert_eq!(Engine::languages(), vec!["fr", "en"]);
+    }
+
+    #[test]
+    fn every_embedded_language_builds() {
+        for code in Engine::languages() {
+            assert!(!Engine::for_lang(code).unwrap().groups().is_empty(), "{code}");
+        }
+    }
+
+    #[test]
+    fn languages_do_not_share_rules() {
+        let opts = MaskOptions::default();
+        let text = "Raymond habite Besançon, mail john.doe@example.org, seen on March 12, 2024";
+        assert_eq!(
+            Engine::for_lang("en").unwrap().mask(text, &opts),
+            "Raymond habite Besançon, mail <EMAIL>, seen on <DATE>"
+        );
+        assert_eq!(
+            Engine::for_lang("fr").unwrap().mask(text, &opts),
+            "<PERSON> habite <LOCATION>, mail <EMAIL>, seen on March 12, 2024"
+        );
+    }
+
+    #[test]
+    fn groups_are_per_language_and_sorted() {
+        let fr = labels(Engine::for_lang("fr").unwrap());
+        let en = labels(Engine::for_lang("en").unwrap());
+        assert_eq!(
+            fr,
+            ["BIRTH_DATE", "DATE", "EMAIL", "IBAN", "LOCATION", "NUMBER", "PERSON", "PHONE", "SSN", "URL", "ZIP_CODE"]
+        );
+        assert_eq!(en, ["BIRTH_DATE", "DATE", "EMAIL", "IBAN", "LOCATION", "PERSON", "PHONE", "URL"]);
+    }
+
+    #[test]
+    fn missing_keyword_file_is_an_error() {
+        let yaml = "PERSON:\n  standard:\n    blacklist_files:\n      - absent.txt\n";
+        let err = Engine::build(yaml, &[]).err().unwrap();
+        assert!(err.contains("absent.txt"), "{err}");
+    }
 }
 
 #[cfg(test)]

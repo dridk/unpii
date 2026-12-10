@@ -20,7 +20,7 @@ echo "Dr Martin né le 12/03/1945, joignable au 06 12 34 56 78" | uvx unpii anon
 - **Fast**: a Rust core that spreads the work over every CPU core.
 - **No LLM**: only regex rules and predefined word lists. No model, no GPU, no network.
 - **Medical whitelist**: terms like *Parkinson*, *Alzheimer* or *Verneuil* are never masked.
-- **Configurable**: rules live in plain YAML. French today, ready to be adapted to other languages.
+- **Configurable**: rules live in plain YAML, one folder per language. French is complete, English is regex-only for now.
 - **Polars-friendly**: fits into a data science workflow, one call to anonymize a DataFrame column.
 
 ## Install
@@ -65,6 +65,21 @@ unpii.find_spans("Dr Martin au 06 12 34 56 78")
 # → [Span(start=3, end=9, category="PERSON"), Span(start=13, end=27, category="PHONE")]
 ```
 
+**Not French?** Pick the rules with `lang=` (French is the default). Each language is compiled
+once, on first use, so switching between them costs nothing:
+
+```python
+unpii.languages()   # → ["fr", "en"]
+unpii.groups("en")  # → ["BIRTH_DATE", "DATE", "EMAIL", "IBAN", "LOCATION", "PERSON", "PHONE", "URL"]
+
+unpii.anonymize("Dr. Smith, DOB: 04/17/1952, 742 Evergreen Terrace, Springfield, OR 97477", lang="en")
+# → "Dr. <PERSON>, DOB: <BIRTH_DATE>, <LOCATION>"
+```
+
+`lang=` is accepted by every function, `anonymize_dataframe` included. English has no name or
+place lists yet: a person or an address is found from its context (*Dr. Smith*, *Name: …*,
+*123 Main Street*), not from the word alone, so *"I saw John in Boston"* is left as is.
+
 ## DataFrames
 
 Anonymize a whole [Polars](https://pola.rs) column, in parallel:
@@ -101,6 +116,7 @@ unpii anonymize report.txt > report_anon.txt   # one file to stdout
 unpii anonymize *.txt -o out/                  # many files in parallel, one output each
 unpii spans report.txt                         # dry run: START-END, CATEGORY, text
 unpii anonymize --style stars --mode paranoid --ignore PHONE --mask Dupont report.txt
+unpii anonymize --lang en report.txt           # English rules (default: fr)
 ```
 
 Each file is one document, and stdin is read when no file is given.
@@ -108,6 +124,8 @@ Input files are never modified: with several files `-o DIR` is required, and
 `unpii` refuses to write over an input. See `unpii <command> --help` for all options.
 
 ## What gets masked
+
+The French rules (`lang="fr"`):
 
 | Category | Standard | Added by `paranoid` |
 |----------|----------|---------------------|
@@ -169,8 +187,10 @@ uv run maturin develop
 uv run pytest tests/python/ -v
 ```
 
-**Another language?** Copy `lang/fr/` to `lang/<code>/` and adapt the files. Languages are still
-wired by hand in the Rust core, so open an issue or a pull request and we will plug yours in.
+**Another language?** Create `lang/<code>/` with a `rules.yaml` (word lists are optional, see
+[`lang/en/`](lang/en) for a minimal one), then add an entry for it to the `LANGUAGES` table in
+[`crates/unpii-core/src/engine.rs`](crates/unpii-core/src/engine.rs). It is then available as
+`lang="<code>"` and `--lang <code>`.
 
 ## License
 
