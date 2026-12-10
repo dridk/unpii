@@ -1,25 +1,20 @@
-<p align="center">
-  <a href="https://github.com/dridk/unpii">
-    <picture>
-      <source srcset="https://raw.githubusercontent.com/dridk/unpii/main/assets/logo-dark.svg" media="(prefers-color-scheme: dark)">
-      <source srcset="https://raw.githubusercontent.com/dridk/unpii/main/assets/logo-light.svg" media="(prefers-color-scheme: light)">
-      <img src="https://raw.githubusercontent.com/dridk/unpii/main/assets/logo-light.svg" alt="unpii" width="260">
-    </picture>
-  </a>
-</p>
-<p align="center">Strip personal data out of French medical text.<br>Fast enough for millions of documents.</p>
-<p align="center">
-  <a href="https://pypi.org/project/unpii/"><img alt="PyPI" src="https://img.shields.io/pypi/v/unpii?style=flat-square&color=0d5ba6"></a>
-  <a href="https://pypi.org/project/unpii/"><img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-0d5ba6?style=flat-square&logo=python&logoColor=white"></a>
-  <a href="https://github.com/dridk/unpii/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/dridk/unpii/ci.yml?style=flat-square&branch=main&label=build"></a>
-  <img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-0d5ba6?style=flat-square&logo=rust&logoColor=white">
-  <a href="#license"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0d5ba6?style=flat-square"></a></p>
+# unpii
 
----
+[![PyPI](https://img.shields.io/pypi/v/unpii?style=flat-square&color=0d5ba6)](https://pypi.org/project/unpii/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-0d5ba6?style=flat-square&logo=python&logoColor=white)](https://pypi.org/project/unpii/)
+[![Build status](https://img.shields.io/github/actions/workflow/status/dridk/unpii/ci.yml?style=flat-square&branch=main&label=build)](https://github.com/dridk/unpii/actions/workflows/ci.yml)
+![Built with Rust](https://img.shields.io/badge/built%20with-Rust-0d5ba6?style=flat-square&logo=rust&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0d5ba6?style=flat-square)](#license)
+
+**Strip personal data out of medical text. Fast enough for millions of documents.**
+
+LLMs are good at anonymizing text, but far too slow and costly to run over millions of documents.
+`unpii` takes the opposite route: a set of regex rules and dictionaries, compiled once and run by a
+Rust core on every CPU core. No model, no GPU, and a whole data warehouse goes through quickly.
 
 ```text
 Dr Martin, né le 12/03/1958, joignable au 06 12 34 56 78 ou martin@chu-brest.fr. Maladie de Parkinson.
-                                        ↓
+>>>>>>                                        ↓
 Dr <PERSON>, né le <BIRTH_DATE>, joignable au <PHONE> ou <EMAIL>. Maladie de Parkinson.
 ```
 
@@ -101,19 +96,12 @@ df = unpii.anonymize_dataframe(df, "text", mask_from_columns=["nom"], new_column
 # └─────────────────┴─────────┴───────────────┘
 ```
 
-- `mask_from_columns`: words to mask **per row**, taken from other columns (patient name, city…).
-- `mask`: words to mask on **every row** (the doctor who signed all the reports…).
-- `new_column`: where to write the result. Without it, the column is overwritten.
-- `style`, `mode` and `ignore_groups` work as in `anonymize`.
-
-No Polars? `anonymize_batch` does the same on plain lists:
+Rows are processed in parallel on all cores by default. You can set the number of threads:
 
 ```python
-unpii.anonymize_batch(["Dr Martin ici", "Email: a@b.fr"])
-# → ["Dr <PERSON> ici", "Email: <EMAIL>"]
+unpii.set_max_threads(4)  # 0 = all cores
+unpii.get_max_threads()   # → 4
 ```
-
-`anonymize_series` is also available to work on a Polars Series directly.
 
 ## Command line
 
@@ -150,25 +138,10 @@ Medical eponyms are protected by a whitelist, whatever rule matched them.
 
 ## Good to know
 
-- **Threads**: batch functions use all cores by default. `unpii.set_max_threads(4)` limits them, `0` restores the default.
-- **Failures never leak**: if a text cannot be processed, `anonymize_batch` returns `None` for it
+- **Failures never leak**: if a row cannot be processed, `anonymize_dataframe` writes a null for it
   (never the unmasked text), keeps going, and emits a `RuntimeWarning` with the row indexes.
   `anonymize` and `find_spans` raise a `RuntimeError`.
 - **No guarantee**: rule-based detection misses things. Review a sample of your own data before sharing it.
-
-## API
-
-```python
-anonymize(text, *, style="placeholder", mode="standard", ignore_groups=None, mask=None) -> str
-find_spans(text, *, mode="standard", ignore_groups=None, mask=None) -> list[Span]  # .start .end .category
-
-anonymize_batch(texts, *, mask_from_columns=None, mask=None, style=..., mode=..., ignore_groups=None) -> list[str | None]
-anonymize_dataframe(df, column, *, mask_from_columns=None, mask=None, new_column=None, style=..., mode=..., ignore_groups=None) -> DataFrame
-anonymize_series(series, *, mask_from_columns=None, mask=None, style=..., mode=..., ignore_groups=None) -> Series
-
-set_max_threads(n)  # 0 = all cores
-get_max_threads() -> int
-```
 
 ## License
 
@@ -177,4 +150,5 @@ MIT
 ## See also
 
 - [micropot/incognito](https://github.com/micropot/incognito), which inspired this project
+- [aphp/eds-pseudo](https://github.com/aphp/eds-pseudo)
 - [microsoft/presidio](https://github.com/microsoft/presidio)
