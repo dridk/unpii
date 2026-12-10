@@ -12,25 +12,17 @@ LLMs are good at anonymizing text, but far too slow and costly to run over milli
 `unpii` takes the opposite route: a set of regex rules and dictionaries, compiled once and run by a
 Rust core on every CPU core. No model, no GPU, and a whole data warehouse goes through quickly.
 
-```text
-Dr Martin, né le 12/03/1958, joignable au 06 12 34 56 78 ou martin@chu-brest.fr. Maladie de Parkinson.
->>>>>>                                        ↓
-Dr <PERSON>, né le <BIRTH_DATE>, joignable au <PHONE> ou <EMAIL>. Maladie de Parkinson.
+```bash
+echo "Dr Martin né le 12/03/1945, joignable au 06 12 34 56 78" | uvx unpii anonymize
+# → Dr <PERSON> né le <BIRTH_DATE>, joignable au <PHONE>
 ```
+
+Nothing to install: [uvx](https://docs.astral.sh/uv/) fetches `unpii` and runs it.
 
 - **Fast**: Rust core, every core used on batches, no I/O at runtime.
 - **Medical-aware**: *Parkinson*, *Alzheimer*, *Verneuil*… stay readable.
 - **Predictable**: rules and dictionaries, no model, no GPU, no network.
 - **Simple**: one function in Python, one command in the terminal.
-
-## Try it now
-
-No install needed, with [uv](https://docs.astral.sh/uv/):
-
-```bash
-echo "je suis Raymond" | uvx unpii anonymize
-# → je suis <PERSON>
-```
 
 ## Install
 
