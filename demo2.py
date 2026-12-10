@@ -29,8 +29,8 @@ print(f"Threads: {unpii.get_max_threads()}")
 print()
 
 start = time.perf_counter()
-df_masked = unpii.anonymize_dataframe(df, "text")
+df_masked = unpii.mask_dataframe(df, "text")
 elapsed = time.perf_counter() - start
 
 print(df_masked.head(10))
-print(f"\n{N} lignes anonymisées en {elapsed:.3f}s ({N / elapsed:.0f} lignes/s)")
+print(f"\n{N} lignes masquées en {elapsed:.3f}s ({N / elapsed:.0f} lignes/s)")

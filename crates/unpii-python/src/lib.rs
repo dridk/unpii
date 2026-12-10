@@ -42,7 +42,7 @@ impl From<Span> for PySpan {
     }
 }
 
-fn parse_opts(style: &str, mode: &str, ignore_groups: Option<Vec<String>>, mask: Option<Vec<String>>) -> MaskOptions {
+fn parse_opts(style: &str, mode: &str, ignore_groups: Option<Vec<String>>, extra: Option<Vec<String>>) -> MaskOptions {
     let mask_mode = MaskMode::from_str(style);
     let paranoid = mode == "paranoid";
     let ignore = ignore_groups
@@ -55,7 +55,7 @@ fn parse_opts(style: &str, mode: &str, ignore_groups: Option<Vec<String>>, mask:
         mode: mask_mode,
         paranoid,
         ignore_groups: ignore,
-        mask: mask.unwrap_or_default(),
+        extra: extra.unwrap_or_default(),
     }
 }
 
@@ -71,31 +71,31 @@ fn internal_error(msg: String) -> PyErr {
 }
 
 #[pyfunction]
-#[pyo3(signature = (text, *, style="placeholder", mode="standard", ignore_groups=None, mask=None, lang="fr"))]
-fn anonymize(
+#[pyo3(signature = (text, *, style="placeholder", mode="standard", ignore_groups=None, extra=None, lang="fr"))]
+fn mask(
     text: &str,
     style: &str,
     mode: &str,
     ignore_groups: Option<Vec<String>>,
-    mask: Option<Vec<String>>,
+    extra: Option<Vec<String>>,
     lang: &str,
 ) -> PyResult<String> {
     let engine = engine_for(lang)?;
-    let opts = parse_opts(style, mode, ignore_groups, mask);
+    let opts = parse_opts(style, mode, ignore_groups, extra);
     engine.try_mask(text, &opts).map_err(internal_error)
 }
 
 #[pyfunction]
-#[pyo3(signature = (text, *, mode="standard", ignore_groups=None, mask=None, lang="fr"))]
+#[pyo3(signature = (text, *, mode="standard", ignore_groups=None, extra=None, lang="fr"))]
 fn find_spans(
     text: &str,
     mode: &str,
     ignore_groups: Option<Vec<String>>,
-    mask: Option<Vec<String>>,
+    extra: Option<Vec<String>>,
     lang: &str,
 ) -> PyResult<Vec<PySpan>> {
     let engine = engine_for(lang)?;
-    let opts = parse_opts("placeholder", mode, ignore_groups, mask);
+    let opts = parse_opts("placeholder", mode, ignore_groups, extra);
     let spans = engine.try_find_spans(text, &opts).map_err(internal_error)?;
 
     // Build byte-offset → char-offset lookup table
@@ -121,19 +121,19 @@ fn find_spans(
 }
 
 #[pyfunction]
-#[pyo3(signature = (texts, *, mask_from_columns=None, mask=None, style="placeholder", mode="standard", ignore_groups=None, lang="fr"))]
-fn anonymize_batch(
+#[pyo3(signature = (texts, *, mask_from_columns=None, extra=None, style="placeholder", mode="standard", ignore_groups=None, lang="fr"))]
+fn mask_batch(
     py: Python<'_>,
     texts: Vec<Option<String>>,
     mask_from_columns: Option<Vec<Vec<Option<String>>>>,
-    mask: Option<Vec<String>>,
+    extra: Option<Vec<String>>,
     style: &str,
     mode: &str,
     ignore_groups: Option<Vec<String>>,
     lang: &str,
 ) -> PyResult<Vec<Option<String>>> {
     let engine = engine_for(lang)?;
-    let base_opts = parse_opts(style, mode, ignore_groups, mask);
+    let base_opts = parse_opts(style, mode, ignore_groups, extra);
     let mask_cols = mask_from_columns.unwrap_or_default();
 
     let results = py.allow_threads(|| {
@@ -161,12 +161,12 @@ fn anonymize_batch(
                                     mode: base_opts.mode.clone(),
                                     paranoid: base_opts.paranoid,
                                     ignore_groups: base_opts.ignore_groups.clone(),
-                                    mask: base_opts.mask.clone(),
+                                    extra: base_opts.extra.clone(),
                                 };
                                 for col in &mask_cols {
                                     if let Some(Some(word)) = col.get(idx) {
                                         if !word.is_empty() {
-                                            opts.mask.push(word.clone());
+                                            opts.extra.push(word.clone());
                                         }
                                     }
                                 }
@@ -208,7 +208,7 @@ fn anonymize_batch(
         let shown: Vec<String> = failed.iter().take(10).map(|(i, _)| i.to_string()).collect();
         let more = if failed.len() > shown.len() { ", ..." } else { "" };
         let msg = format!(
-            "unpii: {} text(s) could not be anonymized and were replaced by None \
+            "unpii: {} text(s) could not be masked and were replaced by None \
              (row index: {}{}). First error: {}",
             failed.len(),
             shown.join(", "),
@@ -249,9 +249,9 @@ fn groups(lang: &str) -> PyResult<Vec<String>> {
 
 #[pymodule]
 fn unpii(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(anonymize, m)?)?;
+    m.add_function(wrap_pyfunction!(mask, m)?)?;
     m.add_function(wrap_pyfunction!(find_spans, m)?)?;
-    m.add_function(wrap_pyfunction!(anonymize_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(mask_batch, m)?)?;
     m.add_function(wrap_pyfunction!(languages, m)?)?;
     m.add_function(wrap_pyfunction!(groups, m)?)?;
     m.add_function(wrap_pyfunction!(set_max_threads, m)?)?;

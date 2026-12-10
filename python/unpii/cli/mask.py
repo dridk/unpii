@@ -1,4 +1,4 @@
-"""``unpii anonymize``: mask PII in stdin or in files."""
+"""``unpii mask``: mask PII in stdin or in files."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ BATCH_SIZE = 1000
 
 def add_parser(subparsers):
     parser = subparsers.add_parser(
-        "anonymize",
+        "mask",
         help="mask PII in text",
         description=(
             "Mask PII. Without FILE (or with -) read one text from stdin and "
@@ -51,17 +51,17 @@ def run(args) -> int:
 
 
 def _to_stdout(path, args) -> None:
-    from .. import anonymize
+    from .. import mask
 
     text = read_text(path)
-    write_stdout(anonymize(
+    write_stdout(mask(
         text, style=args.style, mode=args.mode,
-        ignore_groups=args.ignore, mask=args.mask, lang=args.lang,
+        ignore_groups=args.ignore, extra=args.extra, lang=args.lang,
     ))
 
 
 def _to_directory(files, args) -> None:
-    from .. import anonymize_batch
+    from .. import mask_batch
 
     out_dir = args.output_dir
     targets = _plan_targets(files, out_dir)
@@ -72,9 +72,9 @@ def _to_directory(files, args) -> None:
 
     for i in range(0, len(files), BATCH_SIZE):
         texts = [read_text(path) for path in files[i:i + BATCH_SIZE]]
-        results = anonymize_batch(
+        results = mask_batch(
             texts, style=args.style, mode=args.mode,
-            ignore_groups=args.ignore, mask=args.mask, lang=args.lang,
+            ignore_groups=args.ignore, extra=args.extra, lang=args.lang,
         )
         for target, result in zip(targets[i:i + BATCH_SIZE], results):
             try:

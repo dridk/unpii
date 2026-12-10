@@ -25,13 +25,13 @@ def test_groups_per_language():
 
 
 def test_default_language_is_french():
-    assert unpii.anonymize(TEXT) == unpii.anonymize(TEXT, lang="fr")
-    assert "Dr <PERSON>" in unpii.anonymize(TEXT)
+    assert unpii.mask(TEXT) == unpii.mask(TEXT, lang="fr")
+    assert "Dr <PERSON>" in unpii.mask(TEXT)
 
 
-def test_anonymize_english():
-    assert unpii.anonymize(TEXT, lang="en") == EN
-    assert unpii.anonymize(TEXT, lang="EN") == EN
+def test_mask_english():
+    assert unpii.mask(TEXT, lang="en") == EN
+    assert unpii.mask(TEXT, lang="EN") == EN
 
 
 def test_find_spans_english():
@@ -40,30 +40,30 @@ def test_find_spans_english():
     assert TEXT[spans[0].start:spans[0].end] == "Martin"
 
 
-def test_anonymize_batch_english():
-    assert unpii.anonymize_batch([TEXT, None], lang="en") == [EN, None]
+def test_mask_batch_english():
+    assert unpii.mask_batch([TEXT, None], lang="en") == [EN, None]
 
 
 def test_options_still_apply_with_lang():
-    out = unpii.anonymize(TEXT, lang="en", ignore_groups=["PHONE", "PERSON"], mask=["doe"])
+    out = unpii.mask(TEXT, lang="en", ignore_groups=["PHONE", "PERSON"], extra=["doe"])
     assert out == "Dr Martin, <EMAIL>, +44 20 7946 0958, <DATE>"
-    out = unpii.anonymize("project Zorglub, " + TEXT, lang="en", ignore_groups=["PHONE"], mask=["Zorglub"])
+    out = unpii.mask("project Zorglub, " + TEXT, lang="en", ignore_groups=["PHONE"], extra=["Zorglub"])
     assert out == "project <PII>, Dr <PERSON>, <EMAIL>, +44 20 7946 0958, <DATE>"
 
 
 def test_english_iban_and_us_dates():
     text = "IBAN GB29 NWBK 6016 1331 9268 19, seen 03/25/2024 and 2024-03-25, call (415) 555-2671"
-    assert unpii.anonymize(text, lang="en") == "IBAN <IBAN>, seen <DATE> and <DATE>, call <PHONE>"
+    assert unpii.mask(text, lang="en") == "IBAN <IBAN>, seen <DATE> and <DATE>, call <PHONE>"
 
 
 def test_english_url_is_paranoid_only():
     text = "see https://example.org/a?b=1"
-    assert unpii.anonymize(text, lang="en") == text
-    assert unpii.anonymize(text, lang="en", mode="paranoid") == "see <URL>"
+    assert unpii.mask(text, lang="en") == text
+    assert unpii.mask(text, lang="en", mode="paranoid") == "see <URL>"
 
 
 def en(text, **kwargs):
-    return unpii.anonymize(text, lang="en", **kwargs)
+    return unpii.mask(text, lang="en", **kwargs)
 
 
 class TestEnglishPerson:
@@ -177,9 +177,9 @@ class TestEnglishBirthDate:
 
 
 @pytest.mark.parametrize("call", [
-    lambda: unpii.anonymize(TEXT, lang="xx"),
+    lambda: unpii.mask(TEXT, lang="xx"),
     lambda: unpii.find_spans(TEXT, lang="xx"),
-    lambda: unpii.anonymize_batch([TEXT], lang="xx"),
+    lambda: unpii.mask_batch([TEXT], lang="xx"),
     lambda: unpii.groups("xx"),
 ])
 def test_unknown_language(call):
@@ -190,6 +190,6 @@ def test_unknown_language(call):
 def test_dataframe_english():
     pl = pytest.importorskip("polars")
     df = pl.DataFrame({"text": [TEXT, None]})
-    assert unpii.anonymize_dataframe(df, "text", lang="en")["text"].to_list() == [EN, None]
-    assert unpii.anonymize_series(df["text"], lang="en").to_list() == [EN, None]
-    assert unpii.anonymize_dataframe(df, "text")["text"].to_list()[0] == unpii.anonymize(TEXT)
+    assert unpii.mask_dataframe(df, "text", lang="en")["text"].to_list() == [EN, None]
+    assert unpii.mask_series(df["text"], lang="en").to_list() == [EN, None]
+    assert unpii.mask_dataframe(df, "text")["text"].to_list()[0] == unpii.mask(TEXT)

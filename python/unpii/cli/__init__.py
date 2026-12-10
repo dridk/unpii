@@ -10,9 +10,9 @@ import argparse
 import os
 import sys
 
-from . import anonymize, spans
+from . import mask, spans
 
-COMMANDS = [anonymize, spans]
+COMMANDS = [mask, spans]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -20,7 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(
         prog="unpii",
-        description="Anonymize French medical text.",
+        description="Mask PII in medical text (pseudonymization).",
     )
     parser.add_argument("--version", action="version", version=f"unpii {__version__}")
     subparsers = parser.add_subparsers(dest="command", metavar="<command>", required=True)
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.flush()
         return code
     except BrokenPipeError:
-        # Reader went away (e.g. `unpii anonymize f.txt | head`): stop quietly,
+        # Reader went away (e.g. `unpii mask f.txt | head`): stop quietly,
         # and keep the interpreter from failing again when it flushes at exit.
         try:
             os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())

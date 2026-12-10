@@ -32,7 +32,7 @@ def run(args) -> int:
     except CliError as e:
         return fail(str(e))
     spans = find_spans(
-        text, mode=args.mode, ignore_groups=args.ignore, mask=args.mask, lang=args.lang,
+        text, mode=args.mode, ignore_groups=args.ignore, extra=args.extra, lang=args.lang,
     )
     write_stdout("".join(
         f"{s.start}-{s.end}\t{s.category}\t{text[s.start:s.end].translate(_ESCAPES)}\n"

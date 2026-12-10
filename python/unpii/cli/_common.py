@@ -20,7 +20,7 @@ def add_detection_options(parser: argparse.ArgumentParser) -> None:
              "the available groups depend on --lang)",
     )
     parser.add_argument(
-        "--mask", metavar="WORD", action="append", default=[],
+        "--extra", metavar="WORD", action="append", default=[],
         help="extra word to mask, repeatable",
     )
 

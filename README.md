@@ -8,12 +8,14 @@
 
 **Strip personal data out of medical text. Fast enough for millions of documents.**
 
-LLMs are good at anonymizing text, but far too slow and costly to run over millions of documents.
+LLMs are good at masking personal data, but far too slow and costly to run over millions of documents.
 `unpii` takes the opposite route: a set of regex rules and dictionaries, compiled once and run by a
 Rust core on every CPU core. No model, no GPU, and a whole data warehouse goes through quickly.
 
+> `unpii` does **pseudonymization**, not anonymization: see [Good to know](#good-to-know).
+
 ```bash
-echo "Dr Martin né le 12/03/1945, joignable au 06 12 34 56 78" | uvx unpii anonymize
+echo "Dr Martin né le 12/03/1945, joignable au 06 12 34 56 78" | uvx unpii mask
 # → Dr <PERSON> né le <BIRTH_DATE>, joignable au <PHONE>
 ```
 
@@ -21,7 +23,7 @@ echo "Dr Martin né le 12/03/1945, joignable au 06 12 34 56 78" | uvx unpii anon
 - **No LLM**: only regex rules and predefined word lists. No model, no GPU, no network.
 - **Medical whitelist**: terms like *Parkinson*, *Alzheimer* or *Verneuil* are never masked.
 - **Configurable**: rules live in plain YAML, one folder per language. French is complete, English is regex-only for now.
-- **Polars-friendly**: fits into a data science workflow, one call to anonymize a DataFrame column.
+- **Polars-friendly**: fits into a data science workflow, one call to mask a DataFrame column.
 
 ## Install
 
@@ -37,15 +39,15 @@ import unpii
 
 text = "Dr Martin au 06 12 34 56 78"
 
-unpii.anonymize(text)                           # → "Dr <PERSON> au <PHONE>"
-unpii.anonymize(text, style="stars")            # → "Dr ***** au *****"
-unpii.anonymize(text, ignore_groups=["PHONE"])  # → "Dr <PERSON> au 06 12 34 56 78"
+unpii.mask(text)                           # → "Dr <PERSON> au <PHONE>"
+unpii.mask(text, style="stars")            # → "Dr ***** au *****"
+unpii.mask(text, ignore_groups=["PHONE"])  # → "Dr <PERSON> au 06 12 34 56 78"
 ```
 
 **You already know the patient's name?** Pass it. Matching is case-insensitive, on whole words:
 
 ```python
-unpii.anonymize("Patiente Zorglub, suivie à la clinique Santé Plus", mask=["zorglub", "Santé Plus"])
+unpii.mask("Patiente Zorglub, suivie à la clinique Santé Plus", extra=["zorglub", "Santé Plus"])
 # → "Patiente <PII>, suivie à la clinique <PII>"
 ```
 
@@ -54,8 +56,8 @@ unpii.anonymize("Patiente Zorglub, suivie à la clinique Santé Plus", mask=["zo
 ```python
 text = "Dossier 1234567, voir https://example.org"
 
-unpii.anonymize(text)                   # → "Dossier 1234567, voir https://example.org"
-unpii.anonymize(text, mode="paranoid")  # → "Dossier <NUMBER>, voir <URL>"
+unpii.mask(text)                   # → "Dossier 1234567, voir https://example.org"
+unpii.mask(text, mode="paranoid")  # → "Dossier <NUMBER>, voir <URL>"
 ```
 
 **Want to see what would be masked?** `find_spans` is a dry run:
@@ -72,17 +74,17 @@ once, on first use, so switching between them costs nothing:
 unpii.languages()   # → ["fr", "en"]
 unpii.groups("en")  # → ["BIRTH_DATE", "DATE", "EMAIL", "IBAN", "LOCATION", "PERSON", "PHONE", "URL"]
 
-unpii.anonymize("Dr. Smith, DOB: 04/17/1952, 742 Evergreen Terrace, Springfield, OR 97477", lang="en")
+unpii.mask("Dr. Smith, DOB: 04/17/1952, 742 Evergreen Terrace, Springfield, OR 97477", lang="en")
 # → "Dr. <PERSON>, DOB: <BIRTH_DATE>, <LOCATION>"
 ```
 
-`lang=` is accepted by every function, `anonymize_dataframe` included. English has no name or
+`lang=` is accepted by every function, `mask_dataframe` included. English has no name or
 place lists yet: a person or an address is found from its context (*Dr. Smith*, *Name: …*,
 *123 Main Street*), not from the word alone, so *"I saw John in Boston"* is left as is.
 
 ## DataFrames
 
-Anonymize a whole [Polars](https://pola.rs) column, in parallel:
+Mask a whole [Polars](https://pola.rs) column, in parallel:
 
 ```python
 import polars as pl
@@ -93,9 +95,9 @@ df = pl.DataFrame({
     "nom":  ["zorglub", "bulgroz"],
 })
 
-df = unpii.anonymize_dataframe(df, "text", mask_from_columns=["nom"], new_column="anon")
+df = unpii.mask_dataframe(df, "text", mask_from_columns=["nom"], new_column="masked")
 # ┌─────────────────┬─────────┬───────────────┐
-# │ text            ┆ nom     ┆ anon          │
+# │ text            ┆ nom     ┆ masked        │
 # ╞═════════════════╪═════════╪═══════════════╡
 # │ Zorglub est ici ┆ zorglub ┆ <PII> est ici │
 # │ Bulgroz va bien ┆ bulgroz ┆ <PII> va bien │
@@ -112,11 +114,11 @@ unpii.get_max_threads()   # → 4
 ## Command line
 
 ```bash
-unpii anonymize report.txt > report_anon.txt   # one file to stdout
-unpii anonymize *.txt -o out/                  # many files in parallel, one output each
-unpii spans report.txt                         # dry run: START-END, CATEGORY, text
-unpii anonymize --style stars --mode paranoid --ignore PHONE --mask Dupont report.txt
-unpii anonymize --lang en report.txt           # English rules (default: fr)
+unpii mask report.txt > report_masked.txt  # one file to stdout
+unpii mask *.txt -o out/                   # many files in parallel, one output each
+unpii spans report.txt                     # dry run: START-END, CATEGORY, text
+unpii mask --style stars --mode paranoid --ignore PHONE --extra Dupont report.txt
+unpii mask --lang en report.txt            # English rules (default: fr)
 ```
 
 Each file is one document, and stdin is read when no file is given.
@@ -140,17 +142,20 @@ The French rules (`lang="fr"`):
 | `IBAN` | French IBAN | |
 | `URL` | | http(s) URLs |
 | `NUMBER` | | 5+ consecutive digits |
-| `PII` | Your own words, passed with `mask=` | |
+| `PII` | Your own words, passed with `extra=` | |
 
 Each match is replaced by `<CATEGORY>`, or by `*****` with `style="stars"`.
 Medical eponyms are protected by a whitelist, whatever rule matched them.
 
 ## Good to know
 
-- **Failures never leak**: if a row cannot be processed, `anonymize_dataframe` writes a null for it
+- **Failures never leak**: if a row cannot be processed, `mask_dataframe` writes a null for it
   (never the unmasked text), keeps going, and emits a `RuntimeWarning` with the row indexes.
-  `anonymize` and `find_spans` raise a `RuntimeError`.
+  `mask` and `find_spans` raise a `RuntimeError`.
 - **No guarantee**: rule-based detection misses things. Review a sample of your own data before sharing it.
+- **Pseudonymization, not anonymization**: `unpii` masks direct identifiers, but what is left of the
+  text (clinical context, rare events, relative dates) can still point to a person. Under the GDPR the
+  output is pseudonymized data, and it remains personal data.
 
 ## Contributing
 

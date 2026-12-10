@@ -224,19 +224,19 @@ class TestCaseOffsets:
     """U+2126 OHM SIGN is 3 bytes, its lowercase is 2: masks must not shift."""
 
     def test_ohm_sign_does_not_shift_mask(self):
-        assert unpii.anonymize("586 \u2126 Dr Hélène Martin") == "586 \u2126 Dr <PERSON>"
+        assert unpii.mask("586 \u2126 Dr Hélène Martin") == "586 \u2126 Dr <PERSON>"
 
     def test_ohm_sign_does_not_panic(self):
-        assert unpii.anonymize("\u2126\u2126 é Besançon") == "\u2126\u2126 é <LOCATION>"
+        assert unpii.mask("\u2126\u2126 é Besançon") == "\u2126\u2126 é <LOCATION>"
 
     def test_dotted_capital_i_does_not_panic(self):
-        assert unpii.anonymize("\u0130 Besançon") == "\u0130 <LOCATION>"
+        assert unpii.mask("\u0130 Besançon") == "\u0130 <LOCATION>"
 
     def test_ohm_sign_before_custom_mask_word(self):
-        assert unpii.anonymize("\u2126 é", mask=["é"]) == "\u2126 <PII>"
+        assert unpii.mask("\u2126 é", extra=["é"]) == "\u2126 <PII>"
 
     def test_batch_with_ohm_sign(self):
-        out = unpii.anonymize_batch(["Dr Martin", "586 \u2126 \u2126 é Besançon"])
+        out = unpii.mask_batch(["Dr Martin", "586 \u2126 \u2126 é Besançon"])
         assert out[1] == "586 \u2126 \u2126 é <LOCATION>"
 
 
@@ -245,11 +245,11 @@ class TestCaseOffsets:
 
 class TestPersonBeatsLocation:
     def test_word_in_names_and_cities_is_person(self):
-        assert unpii.anonymize("vu à Paris") == "vu à <PERSON>"
-        assert unpii.anonymize("M. François") == "M. <PERSON>"
+        assert unpii.mask("vu à Paris") == "vu à <PERSON>"
+        assert unpii.mask("M. François") == "M. <PERSON>"
 
     def test_city_only_stays_location(self):
-        assert unpii.anonymize("vu à Besançon") == "vu à <LOCATION>"
+        assert unpii.mask("vu à Besançon") == "vu à <LOCATION>"
 
 
 # ── Labelled fields: "NOM : xxx", "PRENOM : xxx" (issue #10) ─────────────────
@@ -267,13 +267,13 @@ class TestLabelledName:
         ("Nom/Prénom : TRUCMUCHE Zoé", "Nom/Prénom : <PERSON>"),
     ])
     def test_value_is_masked(self, text, expected):
-        assert unpii.anonymize(text) == expected
+        assert unpii.mask(text) == expected
 
     def test_stops_before_next_label_on_same_line(self):
-        assert unpii.anonymize("NOM : TRUCMUCHE PRENOM : Zoé Sexe : F") == "NOM : <PERSON> PRENOM : <PERSON> Sexe : F"
+        assert unpii.mask("NOM : TRUCMUCHE PRENOM : Zoé Sexe : F") == "NOM : <PERSON> PRENOM : <PERSON> Sexe : F"
 
     def test_value_on_next_line_is_not_taken(self):
-        assert unpii.anonymize("Nom :\nPrénom : Zoé") == "Nom :\nPrénom : <PERSON>"
+        assert unpii.mask("Nom :\nPrénom : Zoé") == "Nom :\nPrénom : <PERSON>"
 
     @pytest.mark.parametrize("text", [
         "Nom : non renseigné",
@@ -282,7 +282,7 @@ class TestLabelledName:
         "Le nom : il est inconnu",
     ])
     def test_not_a_name_field(self, text):
-        assert unpii.anonymize(text) == text
+        assert unpii.mask(text) == text
 
 
 # ── Birth date labels without "le": "Née : ...", "DDN : ..." (issue #10) ─────
@@ -314,7 +314,7 @@ class TestCompoundSurname:
         ("vu par TRUCMUCHE-BIDULE Anne-Lise ce jour", "vu par <PERSON> ce jour"),
     ])
     def test_compound_surname_then_first_name(self, text, expected):
-        assert unpii.anonymize(text) == expected
+        assert unpii.mask(text) == expected
 
     @pytest.mark.parametrize("text", [
         "PET-SCAN Les résultats sont normaux",
@@ -323,7 +323,7 @@ class TestCompoundSurname:
         "TRUC-TRIC interne",
     ])
     def test_not_a_name(self, text):
-        assert unpii.anonymize(text) == text
+        assert unpii.mask(text) == text
 
 
 # ── Paranoid: 3-letter first name after an upper-case surname (issue #11) ────
@@ -336,12 +336,12 @@ class TestShortFirstNameParanoid:
         ("TRUCMUCHE Eva-Lou", "<PERSON>"),
     ])
     def test_masked_in_paranoid(self, text, expected):
-        assert unpii.anonymize(text, mode="paranoid") == expected
+        assert unpii.mask(text, mode="paranoid") == expected
 
     def test_standard_unchanged(self):
         # "Eva" is kept out of names.txt (EVA = pain scale), so only paranoid masks it.
-        assert unpii.anonymize("TRUCMUCHE Eva") == "TRUCMUCHE Eva"
-        assert unpii.anonymize("TRUCMUCHE Eva", mode="paranoid") == "<PERSON>"
+        assert unpii.mask("TRUCMUCHE Eva") == "TRUCMUCHE Eva"
+        assert unpii.mask("TRUCMUCHE Eva", mode="paranoid") == "<PERSON>"
 
     @pytest.mark.parametrize("text", [
         "TRUCMUCHE Le patient",
@@ -350,7 +350,7 @@ class TestShortFirstNameParanoid:
         "SCANNER Pas de lésion",
     ])
     def test_short_common_word_not_taken(self, text):
-        assert unpii.anonymize(text, mode="paranoid") == text
+        assert unpii.mask(text, mode="paranoid") == text
 
 
 # ── Keyword that is one part of a hyphenated word (issue #11) ────────────────
@@ -363,7 +363,7 @@ class TestHyphenatedKeyword:
         ("vu Marie-Trucmuche ce jour", "vu <PERSON> ce jour"),
     ])
     def test_whole_word_is_masked(self, text, expected):
-        assert unpii.anonymize(text) == expected
+        assert unpii.mask(text) == expected
 
     @pytest.mark.parametrize("text", [
         "maladie de Charcot-Marie-Tooth",
@@ -373,7 +373,7 @@ class TestHyphenatedKeyword:
         "suivi cardio-vasculaire en post-opératoire",
     ])
     def test_medical_terms_untouched(self, text):
-        assert unpii.anonymize(text) == text
+        assert unpii.mask(text) == text
 
 
 # ── Short first names added by hand to names.txt ─────────────────────────────
@@ -389,11 +389,11 @@ class TestShortFirstNames:
         ("vu Jean-Trucmuche ce jour", "vu <PERSON> ce jour"),
     ])
     def test_masked(self, text, expected):
-        assert unpii.anonymize(text) == expected
+        assert unpii.mask(text) == expected
 
     def test_not_inside_a_word(self):
         text = "des jeans, une épaule et Cléa"
-        assert unpii.anonymize(text) == text
+        assert unpii.mask(text) == text
 
 
 # ── Accented letters are letters for word boundaries ─────────────────────────
@@ -405,11 +405,11 @@ class TestAccentedWordBoundary:
         "des jeans, une épaule et Cléa",
     ])
     def test_keyword_inside_accented_word_not_masked(self, text):
-        assert unpii.anonymize(text) == text
+        assert unpii.mask(text) == text
 
     def test_custom_mask_word_inside_accented_word_not_masked(self):
-        assert unpii.anonymize("épaule", mask=["paule"]) == "épaule"
-        assert unpii.anonymize("vu Paule.", mask=["paule"]) == "vu <PERSON>."
+        assert unpii.mask("épaule", extra=["paule"]) == "épaule"
+        assert unpii.mask("vu Paule.", extra=["paule"]) == "vu <PERSON>."
 
 
 # ── More short first names, excluding common words and acronyms ──────────────
@@ -418,7 +418,7 @@ class TestAccentedWordBoundary:
 class TestMoreShortFirstNames:
     @pytest.mark.parametrize("name", ["Luc", "Emma", "HUGO", "Anne", "Yves", "Zoé", "Théo", "Inès", "Loïc"])
     def test_more_short_names_masked(self, name):
-        assert unpii.anonymize(f"vu avec {name} ce jour") == "vu avec <PERSON> ce jour"
+        assert unpii.mask(f"vu avec {name} ce jour") == "vu avec <PERSON> ce jour"
 
     @pytest.mark.parametrize("text", [
         "EVA 3/10 au repos",
@@ -430,4 +430,4 @@ class TestMoreShortFirstNames:
         "sous MAE depuis 2 ans",
     ])
     def test_common_words_and_acronyms_not_masked(self, text):
-        assert unpii.anonymize(text) == text
+        assert unpii.mask(text) == text

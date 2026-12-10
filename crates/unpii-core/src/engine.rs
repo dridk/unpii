@@ -40,7 +40,7 @@ static LANGUAGES: [Language; 2] = [
 /// Language used when none is given.
 pub const DEFAULT_LANG: &str = "fr";
 
-/// The compiled anonymization engine. Thread-safe, immutable after init.
+/// The compiled PII masking engine. Thread-safe, immutable after init.
 pub struct Engine {
     rules: RuleSet,
     blacklists: Vec<KeywordSet>,
@@ -54,7 +54,7 @@ pub struct MaskOptions {
     pub mode: MaskMode,
     pub paranoid: bool,
     pub ignore_groups: HashSet<PiiCategory>,
-    pub mask: Vec<String>,
+    pub extra: Vec<String>,
 }
 
 impl Default for MaskOptions {
@@ -63,7 +63,7 @@ impl Default for MaskOptions {
             mode: MaskMode::Placeholder,
             paranoid: false,
             ignore_groups: HashSet::new(),
-            mask: Vec::new(),
+            extra: Vec::new(),
         }
     }
 }
@@ -161,10 +161,10 @@ impl Engine {
         }
 
         // 3. Extra words (case-insensitive, word boundary)
-        if !opts.mask.is_empty() {
+        if !opts.extra.is_empty() {
             // Same byte offsets as `text`, so matches can be applied to it directly.
             let text_lower = lowercase_same_offsets(text);
-            for word in &opts.mask {
+            for word in &opts.extra {
                 let word_lower = lowercase_same_offsets(word);
                 if word_lower.is_empty() {
                     continue;
@@ -225,7 +225,7 @@ impl Engine {
     }
 }
 
-/// Word boundary for extra `mask` words: not glued to a letter or digit
+/// Word boundary for `extra` words: not glued to a letter or digit
 /// (accented letters included).
 fn is_extra_word_boundary(text: &str, start: usize, end: usize) -> bool {
     let before_ok = text[..start].chars().next_back().map_or(true, |c| !c.is_alphanumeric());
@@ -349,7 +349,7 @@ mod case_offset_tests {
 
     fn mask(text: &str, extra: &[&str]) -> String {
         let opts = MaskOptions {
-            mask: extra.iter().map(|s| s.to_string()).collect(),
+            extra: extra.iter().map(|s| s.to_string()).collect(),
             ..Default::default()
         };
         Engine::default_engine().mask(text, &opts)

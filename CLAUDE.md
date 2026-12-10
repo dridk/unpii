@@ -1,8 +1,8 @@
-# unpii - Medical Text Anonymization
+# unpii - Medical Text PII Masking (pseudonymization)
 
 ## Project Overview
 
-High-performance Python library for anonymizing medical text documents at scale (millions of docs). French is the complete language, English is regex-only (no word lists).
+High-performance Python library for masking PII in medical text documents at scale (millions of docs). This is pseudonymization, not anonymization: never use the word "anonymize" in the API or the docs. French is the complete language, English is regex-only (no word lists).
 Rust core (PyO3/maturin) with rayon parallelism. Rules externalized in YAML.
 
 ## Architecture
@@ -10,7 +10,7 @@ Rust core (PyO3/maturin) with rayon parallelism. Rules externalized in YAML.
 - `crates/unpii-core/` — Pure Rust library (no Python/Polars dependency)
 - `crates/unpii-python/` — cdylib: PyO3 bindings (`mask`, `find_spans`, `mask_batch`)
 - `python/unpii/` — Python package (re-exports, `mask_series`/`mask_dataframe` wrappers)
-- `python/unpii/cli/` — `unpii` command (argparse, entry point `unpii.cli:main`). One subcommand = one module exposing `add_parser(subparsers)` and `run(args) -> int`, registered in `COMMANDS` (`anonymize`, `spans`; `bench` planned). Heavy imports go inside `run`.
+- `python/unpii/cli/` — `unpii` command (argparse, entry point `unpii.cli:main`). One subcommand = one module exposing `add_parser(subparsers)` and `run(args) -> int`, registered in `COMMANDS` (`mask`, `spans`; `bench` planned). Heavy imports go inside `run`.
 - `lang/fr/` — French rules (rules.yaml, names.txt, cities.txt, regions.txt, whitelist.txt)
 - `lang/en/` — English rules (rules.yaml only, no word lists: PERSON, BIRTH_DATE, LOCATION, PHONE, EMAIL, DATE, IBAN, URL). Street/title abbreviations are deliberately case-sensitive or restricted (MS, MR, CT, Dr are medical terms).
 - `tests/python/` — pytest test suite
@@ -44,9 +44,9 @@ uv run pytest tests/python/ -v
 - Adding a language = `lang/<code>/` + one entry in `LANGUAGES`.
 
 ### DataFrame Integration
-- No Polars expression plugin. Instead: `anonymize_batch` (Rust/PyO3) processes `Vec<Option<String>>` with rayon parallelism.
-- Python wrappers `anonymize_series` and `anonymize_dataframe` convert Polars Series to lists, call `anonymize_batch`, wrap results back.
-- Polars is an optional dependency — `anonymize` and `anonymize_batch` work without it.
+- No Polars expression plugin. Instead: `mask_batch` (Rust/PyO3) processes `Vec<Option<String>>` with rayon parallelism.
+- Python wrappers `mask_series` and `mask_dataframe` convert Polars Series to lists, call `mask_batch`, wrap results back.
+- Polars is an optional dependency — `mask` and `mask_batch` work without it.
 
 ### Masking Pipeline
 1. Regex detection (per group, per mode)
@@ -61,17 +61,17 @@ uv run pytest tests/python/ -v
 ```python
 import unpii
 
-unpii.anonymize("Dr Martin au 06 12 34 56 78")
-unpii.anonymize(text, style="stars", mode="paranoid", ignore_groups=["PHONE"])
-unpii.anonymize(text, mask=["Dupont"])  # custom words → <PII>
+unpii.mask("Dr Martin au 06 12 34 56 78")
+unpii.mask(text, style="stars", mode="paranoid", ignore_groups=["PHONE"])
+unpii.mask(text, extra=["Dupont"])  # custom words → <PII>
 unpii.find_spans(text)  # dry-run, returns list[Span]
-unpii.anonymize(text, lang="en")  # lang= on every function, default "fr"; unknown → ValueError
+unpii.mask(text, lang="en")  # lang= on every function, default "fr"; unknown → ValueError
 unpii.languages()       # ["fr", "en"]
 unpii.groups("en")      # groups declared by that language
 
 # DataFrame
-df = unpii.anonymize_dataframe(df, "text")
-df = unpii.anonymize_dataframe(df, "text", mask_from_columns=["nom", "ville"], mask=["Dupont"])
+df = unpii.mask_dataframe(df, "text")
+df = unpii.mask_dataframe(df, "text", mask_from_columns=["nom", "ville"], extra=["Dupont"])
 ```
 
 ## Dependencies

@@ -1,18 +1,18 @@
 from importlib.metadata import version
 
 from .unpii import (
-    anonymize, find_spans, anonymize_batch, Span, languages, groups,
+    mask, find_spans, mask_batch, Span, languages, groups,
     set_max_threads, get_max_threads,
 )
-from .dataframe import anonymize_series, anonymize_dataframe
+from .dataframe import mask_series, mask_dataframe
 
 __version__ = version("unpii")
 __all__ = [
-    "anonymize",
+    "mask",
     "find_spans",
-    "anonymize_batch",
-    "anonymize_series",
-    "anonymize_dataframe",
+    "mask_batch",
+    "mask_series",
+    "mask_dataframe",
     "Span",
     "languages",
     "groups",
