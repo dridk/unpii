@@ -158,6 +158,18 @@ uv run --with datasets python bench/convert_ai4privacy.py -o fr.jsonl
 unpii bench fr.jsonl
 ```
 
+`bench/convert_parhaf.py` does the same for
+[HealthDataHub/PARHAF-pseudo-annotated](https://huggingface.co/datasets/HealthDataHub/PARHAF-pseudo-annotated),
+509 French clinical reports of fictional patients annotated by hand (mostly
+names and dates). Its categories without an unpii group (`FAMILY_STATUS`,
+`PATIENT_SOCIAL_IDENTITY`, ...) keep their name and are only reported for `masked`.
+A first name followed by a last name is merged into one `PERSON` span:
+
+```bash
+uv run --with datasets python bench/convert_parhaf.py -o parhaf.jsonl
+unpii bench parhaf.jsonl
+```
+
 ## What gets masked
 
 The French rules (`lang="fr"`):
