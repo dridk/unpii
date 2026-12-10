@@ -170,6 +170,17 @@ uv run --with datasets python bench/convert_parhaf.py -o parhaf.jsonl
 unpii bench parhaf.jsonl
 ```
 
+`bench/annotate_privacy_filter.py` annotates your own `.txt` files (a folder,
+searched recursively) with [openai/privacy-filter](https://huggingface.co/openai/privacy-filter),
+run locally. The result is a silver reference, not a ground truth: the model is
+primarily English and has no `ZIP_CODE`, `SSN`, `IBAN` or `NUMBER`, and its
+dates do not tell birth dates apart. The output holds the raw texts:
+
+```bash
+uv run --with 'transformers>=5.6' --with torch python bench/annotate_privacy_filter.py notes/ -o silver.jsonl
+unpii bench silver.jsonl
+```
+
 ## What gets masked
 
 The French rules (`lang="fr"`):
