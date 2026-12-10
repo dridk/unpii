@@ -29,6 +29,33 @@ unpii.anonymize(text, style="stars")
 # → "Dr ***** au *****, email: *****"
 ```
 
+## Command Line
+
+`pip install unpii` also installs the `unpii` command.
+
+```bash
+# One text from stdin to stdout
+echo "je suis Raymond" | unpii anonymize
+# → je suis <PERSON>
+
+# One file to stdout
+unpii anonymize report.txt > report_anon.txt
+
+# Many files, processed in parallel: one output per input in out/
+unpii anonymize *.txt -o out/
+
+# Same options as the Python API
+unpii anonymize --style stars --mode paranoid --ignore PHONE --mask Dupont report.txt
+
+# Dry run: list detections (START-END, CATEGORY, text; tab-separated)
+unpii spans report.txt
+# → 8-15	PERSON	Raymond
+```
+
+Each file is one document. Input files are never modified: with several
+files `-o DIR` is required, and `unpii` refuses to write over an input.
+Run `unpii <command> --help` for all options.
+
 ## Detection Modes
 
 Two detection levels: **standard** (reliable patterns) and **paranoid** (aggressive).

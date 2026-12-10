@@ -21,6 +21,9 @@ classifiers = [
 [project.optional-dependencies]
 polars = ["polars>=1.0"]
 
+[project.scripts]
+unpii = "unpii.cli:main"
+
 [project.urls]
 Repository = "https://github.com/dridk/unpii"
 
