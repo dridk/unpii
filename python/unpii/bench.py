@@ -44,18 +44,39 @@ def bench(
         entirely covered by detections of any label. A value that is not
         defined is ``None``.
     """
-    known = set(groups(lang))
+    def detect(text: str) -> list[tuple[int, int, str]]:
+        return [
+            (s.start, s.end, s.category)
+            for s in find_spans(text, mode=mode, ignore_groups=ignore_groups, extra=extra, lang=lang)
+        ]
+
+    return score(data, detect, groups(lang), iou=iou)
+
+
+def score(data, detect, known, *, iou: float = 0.5) -> list[dict]:
+    """Score any detector against annotated documents.
+
+    Args:
+        data: Path to a JSONL file, or an iterable of ``{"text", "spans"}`` dicts.
+        detect: ``detect(text)`` returns the detections of one document as
+            ``(start, end, label)`` tuples (character offsets).
+        known: Labels to score. An annotated label outside of it is reported
+            for its ``masked`` rate only.
+        iou: Minimum intersection-over-union for a detection to match an
+            annotated span of the same label.
+
+    Returns:
+        Same rows as :func:`bench`, which is this function with unpii as the
+        detector and the groups of the language as ``known``.
+    """
+    known = set(known)
     counts: dict[str, dict[str, int]] = {}
 
     def count(label: str) -> dict[str, int]:
         return counts.setdefault(label, {"support": 0, "tp": 0, "fp": 0, "fn": 0, "masked": 0})
 
     for text, gold in _documents(data):
-        preds = [
-            (s.start, s.end, s.category)
-            for s in find_spans(text, mode=mode, ignore_groups=ignore_groups, extra=extra, lang=lang)
-        ]
-        _score(gold, preds, known, iou, count)
+        _score(gold, list(detect(text)), known, iou, count)
 
     unscored = {label for label, c in counts.items() if label not in known and c["support"]}
     rows = [_row(label, counts[label], label not in unscored) for label in sorted(counts)]

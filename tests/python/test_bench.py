@@ -5,7 +5,7 @@ import json
 import pytest
 
 import unpii
-from unpii.bench import COLUMNS, format_table
+from unpii.bench import COLUMNS, format_table, score
 from unpii.cli import main
 
 TEXT = "Dr Martin au 06 12 34 56 78, email: martin@chu-brest.fr"
@@ -209,3 +209,58 @@ class TestCli:
         with pytest.raises(SystemExit) as exc:
             main(["bench"])
         assert exc.value.code == 2
+
+
+class TestScore:
+    """`unpii.bench.score`: the same metrics for any detector."""
+
+    def test_bench_is_score_with_unpii(self):
+        def detect(text):
+            return [(s.start, s.end, s.category) for s in unpii.find_spans(text)]
+
+        docs = [doc(PERSON, PHONE, {**EMAIL, "label": "OTHER"}), doc(PERSON)]
+        assert score(docs, detect, unpii.groups("fr")) == unpii.bench(docs)
+
+    def test_custom_detector(self):
+        rows = by_label(score([doc(PERSON, PHONE)], lambda text: [(3, 9, "PERSON"), (36, 55, "EMAIL")],
+                              {"PERSON", "PHONE", "EMAIL"}))
+        assert (rows["PERSON"]["tp"], rows["PERSON"]["fp"], rows["PERSON"]["fn"]) == (1, 0, 0)
+        assert (rows["PHONE"]["tp"], rows["PHONE"]["fn"], rows["PHONE"]["masked"]) == (0, 1, 0.0)
+        assert rows["EMAIL"]["fp"] == 1
+
+    def test_known_label_never_detected_is_a_miss(self):
+        rows = by_label(score([doc(EMAIL)], lambda text: [], {"EMAIL"}))
+        assert (rows["EMAIL"]["fn"], rows["EMAIL"]["recall"]) == (1, 0.0)
+
+    def test_label_outside_known_is_not_scored(self):
+        rows = by_label(score([doc(EMAIL)], lambda text: [(36, 55, "MAIL")], {"PERSON"}))
+        assert rows["EMAIL"]["masked"] == 1.0 and rows["EMAIL"]["fn"] is None
+        assert "MAIL" not in rows
+
+
+class TestEdsPseudoSpans:
+    """`bench/bench_eds_pseudo.py`: label mapping, without loading edsnlp."""
+
+    @pytest.fixture(scope="class")
+    def to_spans(self):
+        import importlib.util
+        from pathlib import Path
+
+        path = Path(__file__).parents[2] / "bench" / "bench_eds_pseudo.py"
+        spec = importlib.util.spec_from_file_location("bench_eds_pseudo", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.to_spans
+
+    def test_first_and_last_name_are_merged(self, to_spans):
+        text = "Mme Jeanne  Dupont, 29200 Brest"
+        ents = [(12, 18, "NOM"), (4, 10, "PRENOM"), (20, 25, "ZIP"), (26, 31, "VILLE")]
+        assert to_spans(text, ents) == [(4, 18, "PERSON"), (20, 25, "ZIP_CODE"), (26, 31, "LOCATION")]
+
+    def test_same_group_across_text_is_not_merged(self, to_spans):
+        assert to_spans("Dupont et Martin", [(0, 6, "NOM"), (10, 16, "NOM")]) == [
+            (0, 6, "PERSON"), (10, 16, "PERSON"),
+        ]
+
+    def test_unmapped_label_keeps_its_name(self, to_spans):
+        assert to_spans("abc", [(0, 3, "autre")]) == [(0, 3, "AUTRE")]
