@@ -192,6 +192,17 @@ uv run --with 'openmed[hf]' python bench/bench_openmed.py parhaf.jsonl
 uv run --with 'openmed[hf]' python bench/bench_openmed.py notes/ -o silver.jsonl
 ```
 
+`bench/bench_presidio.py` prints the same table for
+[Presidio](https://github.com/microsoft/presidio), run locally with the
+recognizers it ships for `--lang` and a spaCy model (given as a wheel, spaCy
+models are not on PyPI). In French that is the spaCy NER plus generic regexes:
+no `BIRTH_DATE`, `ZIP_CODE`, `SSN` or `NUMBER`, and only numeric dates:
+
+```bash
+FR_MODEL='fr_core_news_lg @ https://github.com/explosion/spacy-models/releases/download/fr_core_news_lg-3.8.0/fr_core_news_lg-3.8.0-py3-none-any.whl'
+uv run --with presidio-analyzer --with "$FR_MODEL" python bench/bench_presidio.py parhaf.jsonl
+```
+
 ## What gets masked
 
 The French rules (`lang="fr"`):

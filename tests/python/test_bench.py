@@ -315,3 +315,43 @@ class TestOpenMedSpans:
 
     def test_unmapped_label_keeps_its_name(self, to_spans):
         assert to_spans("Dr", [(0, 2, "prefix")]) == [(0, 2, "PREFIX")]
+
+
+class TestPresidioSpans:
+    """`bench/bench_presidio.py`: label mapping, without loading presidio."""
+
+    @pytest.fixture(scope="class")
+    def to_spans(self):
+        import importlib.util
+        from pathlib import Path
+
+        bench_dir = Path(__file__).parents[2] / "bench"
+        with pytest.MonkeyPatch.context() as mp:
+            mp.syspath_prepend(str(bench_dir))  # the script imports annotate_privacy_filter
+            spec = importlib.util.spec_from_file_location("bench_presidio", bench_dir / "bench_presidio.py")
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        return module.to_spans
+
+    def test_labels_are_mapped_and_neighbours_merged(self, to_spans):
+        text = "Mme Jeanne  Dupont, 06 12 34 56 78"
+        results = [(12, 18, "PERSON", 0.85), (4, 10, "PERSON", 0.85), (20, 34, "PHONE_NUMBER", 0.4)]
+        assert to_spans(text, results) == [(4, 18, "PERSON"), (20, 34, "PHONE")]
+
+    def test_contained_result_is_dropped(self, to_spans):
+        text = "a.b@example.fr FR76 3000"
+        results = [(4, 14, "URL", 0.5), (0, 14, "EMAIL_ADDRESS", 1.0), (15, 19, "LOCATION", 0.85),
+                   (15, 24, "IBAN_CODE", 1.0)]
+        assert to_spans(text, results) == [(0, 14, "EMAIL"), (15, 24, "IBAN")]
+
+    def test_same_text_keeps_the_best_score(self, to_spans):
+        results = [(0, 14, "LOCATION", 0.85), (0, 14, "EMAIL_ADDRESS", 1.0)]
+        assert to_spans("a.b@example.fr", results) == [(0, 14, "EMAIL")]
+
+    def test_same_group_across_text_is_not_merged(self, to_spans):
+        assert to_spans("Dupont et Martin", [(0, 6, "PERSON", 0.85), (10, 16, "PERSON", 0.85)]) == [
+            (0, 6, "PERSON"), (10, 16, "PERSON"),
+        ]
+
+    def test_unmapped_label_keeps_its_name(self, to_spans):
+        assert to_spans("CHU", [(0, 3, "ORGANIZATION", 0.85)]) == [(0, 3, "ORGANIZATION")]
