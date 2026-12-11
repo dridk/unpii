@@ -5,7 +5,7 @@ import json
 import pytest
 
 import unpii
-from unpii.bench import COLUMNS, format_table, score
+from unpii.bench import COLUMNS, format_csv, format_table, score
 from unpii.cli import main
 
 TEXT = "Dr Martin au 06 12 34 56 78, email: martin@chu-brest.fr"
@@ -182,6 +182,22 @@ class TestCli:
         code, out, _ = run(capsys, "bench", path, "--json")
         assert code == 0
         assert json.loads(out) == unpii.bench(path)
+
+    def test_csv(self, capsys, jsonl):
+        path = jsonl(doc(PERSON, PHONE, {**EMAIL, "label": "OTHER"}))
+        code, out, err = run(capsys, "bench", path, "--csv")
+        assert code == 0 and err == ""
+        assert out == format_csv(unpii.bench(path))
+        lines = out.splitlines()
+        assert lines[0] == ",".join(COLUMNS)
+        assert lines[1] == "OTHER,1,,,,,,,1.0"
+        assert lines[2] == "PERSON,1,1,0,0,1.0,1.0,1.0,1.0"
+        assert lines[-1].startswith("TOTAL,")
+
+    def test_csv_and_json_are_exclusive(self, jsonl):
+        with pytest.raises(SystemExit) as exc:
+            main(["bench", jsonl(doc(PERSON)), "--csv", "--json"])
+        assert exc.value.code == 2
 
     def test_options(self, capsys, jsonl):
         path = jsonl(doc(PERSON, PHONE, EMAIL))

@@ -135,6 +135,7 @@ per line, with character offsets and unpii groups as labels:
 ```bash
 unpii bench data.jsonl                     # one row of metrics per label
 unpii bench data.jsonl --mode paranoid --json
+unpii bench data.jsonl --csv > metrics.csv # raw rates (0-1), empty field when undefined
 ```
 
 ```python

@@ -3,6 +3,7 @@
     uv run python bench/bench_eds_pseudo.py data.jsonl                  # hybrid: model + rules
     uv run python bench/bench_eds_pseudo.py data.jsonl --engine ml      # model only
     uv run python bench/bench_eds_pseudo.py data.jsonl --engine rules   # rules only
+    uv run python bench/bench_eds_pseudo.py data.jsonl --csv            # CSV instead of a table
     uv run unpii bench data.jsonl          # same table, for unpii
 
 Same input, same scoring code (``unpii.bench.score``) and same output as
@@ -95,7 +96,9 @@ def load(engine: str, model: str):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("file", metavar="FILE", help="annotated JSONL file, as for unpii bench")
-    parser.add_argument("--json", action="store_true", help="print the rows as JSON instead of a table")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="print the rows as JSON instead of a table")
+    output.add_argument("--csv", action="store_true", help="print the rows as CSV instead of a table")
     parser.add_argument("--lang", default="fr", help="language whose unpii groups are scored (default: fr)")
     parser.add_argument("--engine", choices=ENGINES, default="hybrid",
                         help="hybrid: model plus rules, ml: model alone, rules: rules alone (default: hybrid)")
@@ -104,7 +107,7 @@ def main() -> None:
     args = parser.parse_args()
 
     import unpii
-    from unpii.bench import format_table, score
+    from unpii.bench import format_csv, format_table, score
 
     try:
         known = unpii.groups(args.lang)
@@ -123,7 +126,10 @@ def main() -> None:
         raise SystemExit(f"{args.file}: {e.strerror or e}") from e
     except ValueError as e:
         raise SystemExit(str(e)) from e
-    print(json.dumps(rows, indent=2) if args.json else format_table(rows), end="\n" if args.json else "")
+    if args.json:
+        print(json.dumps(rows, indent=2))
+    else:
+        print(format_csv(rows) if args.csv else format_table(rows), end="")
 
 
 if __name__ == "__main__":

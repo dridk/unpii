@@ -18,7 +18,9 @@ def add_parser(subparsers):
         ),
     )
     parser.add_argument("file", metavar="FILE", help="annotated JSONL file")
-    parser.add_argument("--json", action="store_true", help="print the rows as JSON instead of a table")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="print the rows as JSON instead of a table")
+    output.add_argument("--csv", action="store_true", help="print the rows as CSV instead of a table")
     add_detection_options(parser)
     return parser
 
@@ -26,7 +28,7 @@ def add_parser(subparsers):
 def run(args) -> int:
     import json
 
-    from ..bench import bench, format_table
+    from ..bench import bench, format_csv, format_table
 
     try:
         check_detection_options(args)
@@ -41,5 +43,8 @@ def run(args) -> int:
             raise CliError(str(e)) from e
     except CliError as e:
         return fail(str(e))
-    write_stdout(json.dumps(rows, indent=2) + "\n" if args.json else format_table(rows))
+    if args.json:
+        write_stdout(json.dumps(rows, indent=2) + "\n")
+    else:
+        write_stdout(format_csv(rows) if args.csv else format_table(rows))
     return 0

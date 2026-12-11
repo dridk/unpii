@@ -11,6 +11,8 @@ that the language does not declare (e.g. ``OTHER``) is reported for its
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 from collections.abc import Iterable, Iterator
@@ -106,6 +108,18 @@ def format_table(rows: list[dict]) -> str:
             f"{_pct(r['f1']):>7} {_pct(r['masked']):>7}"
         )
     return "\n".join(lines) + "\n"
+
+
+def format_csv(rows: list[dict]) -> str:
+    """Render the rows of :func:`bench` as CSV, with a header line.
+
+    Values are raw (rates between 0 and 1), an undefined value is an empty field.
+    """
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=COLUMNS, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    return out.getvalue()
 
 
 # ── Scoring ──────────────────────────────────────────────────────────────────
