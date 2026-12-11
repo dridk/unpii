@@ -280,3 +280,38 @@ class TestEdsPseudoSpans:
 
     def test_unmapped_label_keeps_its_name(self, to_spans):
         assert to_spans("abc", [(0, 3, "autre")]) == [(0, 3, "AUTRE")]
+
+
+class TestOpenMedSpans:
+    """`bench/bench_openmed.py`: label mapping, without loading openmed."""
+
+    @pytest.fixture(scope="class")
+    def to_spans(self):
+        import importlib.util
+        from pathlib import Path
+
+        bench_dir = Path(__file__).parents[2] / "bench"
+        with pytest.MonkeyPatch.context() as mp:
+            mp.syspath_prepend(str(bench_dir))  # the script imports annotate_privacy_filter
+            spec = importlib.util.spec_from_file_location("bench_openmed", bench_dir / "bench_openmed.py")
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        return module.to_spans
+
+    def test_first_and_last_name_are_merged(self, to_spans):
+        text = "Mme Jeanne  Dupont, 29200 Brest"
+        ents = [(12, 18, "LASTNAME"), (4, 10, "FIRSTNAME"), (20, 25, "postcode"), (26, 31, "STATE")]
+        assert to_spans(text, ents) == [(4, 18, "PERSON"), (20, 25, "ZIP_CODE"), (26, 31, "LOCATION")]
+
+    def test_labels_of_both_models_and_of_the_rules(self, to_spans):
+        text = "x" * 40
+        ents = [(0, 2, "DATEOFBIRTH"), (4, 6, "date_of_birth"), (8, 10, "national_id"), (12, 14, "phone_number")]
+        assert [label for _, _, label in to_spans(text, ents)] == ["BIRTH_DATE", "BIRTH_DATE", "SSN", "PHONE"]
+
+    def test_same_group_across_text_is_not_merged(self, to_spans):
+        assert to_spans("Dupont et Martin", [(0, 6, "LASTNAME"), (10, 16, "LASTNAME")]) == [
+            (0, 6, "PERSON"), (10, 16, "PERSON"),
+        ]
+
+    def test_unmapped_label_keeps_its_name(self, to_spans):
+        assert to_spans("Dr", [(0, 2, "prefix")]) == [(0, 2, "PREFIX")]

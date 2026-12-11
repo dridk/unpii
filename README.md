@@ -182,6 +182,16 @@ uv run --with 'transformers>=5.6' --with torch python bench/annotate_privacy_fil
 unpii bench silver.jsonl
 ```
 
+`bench/bench_openmed.py` runs [OpenMed](https://github.com/maziyarpanahi/openmed)
+locally (its default PII model for `--lang`). On an annotated JSONL file it prints
+the `unpii bench` table for OpenMed; with `-o` it annotates your `.txt` files
+into that format instead (a silver reference too, holding the raw texts):
+
+```bash
+uv run --with 'openmed[hf]' python bench/bench_openmed.py parhaf.jsonl
+uv run --with 'openmed[hf]' python bench/bench_openmed.py notes/ -o silver.jsonl
+```
+
 ## What gets masked
 
 The French rules (`lang="fr"`):
