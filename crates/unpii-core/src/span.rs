@@ -17,8 +17,12 @@ impl Span {
     }
 }
 
-/// Remove overlapping spans, keeping the longest when two overlap.
-/// When same length, prefer the more specific category (lower priority value).
+/// Merge overlapping spans: the result covers every detected character.
+///
+/// Two spans that overlap become one span over their union, with the category
+/// of the longest (same length: the more specific category, lower priority
+/// value). A detection is never dropped because a neighbour started earlier:
+/// "M. Gérard" and "Gérard Fernandes" give "M. Gérard Fernandes".
 pub fn resolve_overlaps(spans: &mut Vec<Span>) -> Vec<Span> {
     if spans.is_empty() {
         return Vec::new();
@@ -32,22 +36,24 @@ pub fn resolve_overlaps(spans: &mut Vec<Span>) -> Vec<Span> {
             .then(a.category.priority().cmp(&b.category.priority()))
     });
 
-    let mut result: Vec<Span> = Vec::new();
+    // (merged span, length and priority of the span that gave its category)
+    let mut result: Vec<(Span, usize, u8)> = Vec::new();
     for span in spans.drain(..) {
-        if let Some(last) = result.last_mut() {
+        let (len, priority) = (span.len(), span.category.priority());
+        if let Some((last, best_len, best_priority)) = result.last_mut() {
             if span.start < last.end {
-                // Overlap: if same extent but new span has higher priority, replace
-                if span.start == last.start && span.len() == last.len()
-                    && span.category.priority() < last.category.priority()
-                {
-                    *last = span;
+                if len > *best_len || (len == *best_len && priority < *best_priority) {
+                    last.category = span.category;
+                    *best_len = len;
+                    *best_priority = priority;
                 }
+                last.end = last.end.max(span.end);
                 continue;
             }
         }
-        result.push(span);
+        result.push((span, len, priority));
     }
-    result
+    result.into_iter().map(|(span, _, _)| span).collect()
 }
 
 #[cfg(test)]
@@ -73,6 +79,18 @@ mod tests {
         let resolved = resolve_overlaps(&mut spans);
         assert_eq!(resolved.len(), 1);
         assert_eq!(resolved[0].end, 10);
+    }
+
+    #[test]
+    fn test_partial_overlap_is_merged() {
+        let mut spans = vec![
+            Span::new(0, 9, PiiCategory::Email),
+            Span::new(3, 19, PiiCategory::Person),
+        ];
+        let resolved = resolve_overlaps(&mut spans);
+        assert_eq!(resolved.len(), 1);
+        assert_eq!((resolved[0].start, resolved[0].end), (0, 19));
+        assert_eq!(resolved[0].category, PiiCategory::Person);
     }
 
     #[test]

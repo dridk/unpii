@@ -245,7 +245,7 @@ class TestCaseOffsets:
 
 class TestPersonBeatsLocation:
     def test_word_in_names_and_cities_is_person(self):
-        assert unpii.mask("vu à Paris") == "vu à <PERSON>"
+        assert unpii.mask("vu à Nancy") == "vu à <PERSON>"
         assert unpii.mask("M. François") == "M. <PERSON>"
 
     def test_city_only_stays_location(self):
@@ -431,3 +431,153 @@ class TestMoreShortFirstNames:
     ])
     def test_common_words_and_acronyms_not_masked(self, text):
         assert unpii.mask(text) == text
+
+
+# ── Keyword lists: capital letter and ordinary words ─────────────────────────
+
+
+class TestListCase:
+    def test_lowercase_list_word_is_not_masked_in_standard(self):
+        assert unpii.mask("bonne évolution, passage IDE") == "bonne évolution, passage IDE"
+        assert unpii.mask("vu martin à besançon") == "vu martin à besançon"
+
+    def test_lowercase_list_word_is_masked_in_paranoid(self):
+        assert unpii.mask("vu martin à besançon", mode="paranoid") == "vu <PERSON> à <LOCATION>"
+
+    @pytest.mark.parametrize("text", ["vu Martin à Besançon", "vu MARTIN à BESANÇON"])
+    def test_capitalized_list_word_is_masked(self, text):
+        assert unpii.mask(text) == "vu <PERSON> à <LOCATION>"
+
+    @pytest.mark.parametrize("text", [
+        "Bonne évolution sous traitement",
+        "Apyrétique. Bonne évolution",
+        "Suites :\n- Passage IDE 1x/jour",
+        "Conclusion : Bonne évolution",
+    ])
+    def test_ordinary_word_is_not_masked_at_sentence_start(self, text):
+        assert unpii.mask(text) == text
+        assert unpii.mask(text, mode="paranoid") != text
+
+    def test_ordinary_word_is_masked_inside_a_sentence(self):
+        assert unpii.mask("vue par Claire ce jour") == "vue par <PERSON> ce jour"
+
+    def test_name_that_is_not_an_ordinary_word_is_masked_at_sentence_start(self):
+        assert unpii.mask("Martin est sorti. Besançon est loin.") == "<PERSON> est sorti. <LOCATION> est loin."
+
+    def test_title_rule_ignores_the_ordinary_word_list(self):
+        assert unpii.mask("Mme Bonne est sortie") == "Mme <PERSON> est sortie"
+
+    def test_countries(self):
+        assert unpii.mask("originaire du Portugal, vit en Sierra Leone") == "originaire du <LOCATION>, vit en <LOCATION>"
+
+    def test_medical_eponym_is_protected(self):
+        text = "syndrome de Stevens-Johnson, drain de Redon"
+        assert unpii.mask(text) == text
+
+
+# ── PERSON: titles ───────────────────────────────────────────────────────────
+
+
+class TestTitles:
+    @pytest.mark.parametrize("text,expected", [
+        ("M. Dupond est sorti", "M. <PERSON> est sorti"),
+        ("M.Dupond est sorti", "M.<PERSON> est sorti"),
+        ("Mme De Vitry d'Avaucourt ne présente pas", "Mme <PERSON> ne présente pas"),
+        ("M. Brito da Silva est sorti", "M. <PERSON> est sorti"),
+        ("L'enfant Gabriel Bensaidane, 13 ans", "L'enfant <PERSON>, 13 ans"),
+    ])
+    def test_masked(self, text, expected):
+        assert unpii.mask(text) == expected
+
+    def test_name_stops_at_end_of_line(self):
+        assert unpii.mask("Dr Zzyx\n\nContrôle NFS") == "Dr <PERSON>\n\nContrôle NFS"
+
+    def test_m_without_dot_is_paranoid_only(self):
+        text = "Sexe : M Poids : 70 kg"
+        assert unpii.mask(text) == text
+        assert spans("vu M Zzyx ce jour", mode="paranoid") == [("Zzyx", "PERSON")]
+
+    def test_patient_followed_by_one_capitalized_word_is_not_a_name(self):
+        text = "Le patient Présente une douleur"
+        assert unpii.mask(text) == text
+
+
+# ── Dates without a year, years alone ────────────────────────────────────────
+
+
+class TestShortDates:
+    @pytest.mark.parametrize("text,expected", [
+        ("revu le 18/07 en consultation", ["18/07"]),
+        ("traité du 10/11 au 15/11", ["10/11", "15/11"]),
+        ("traité du 20 au 27/07", ["20", "27/07"]),
+        ("- 04/06 : CRP 80", ["04/06"]),
+        ("opéré en 2018", ["2018"]),
+        ("suivi depuis 2012, revu fin 2023", ["2012", "2023"]),
+        ("PTH gauche (2010)", ["2010"]),
+        ("- 2017 : accouchement", ["2017"]),
+        ("stent en 10/2010", ["10/2010"]),
+        ("revu en octobre puis début août", ["octobre", "août"]),
+    ])
+    def test_standard(self, text, expected):
+        assert spans(text) == [(e, "DATE") for e in expected]
+
+    @pytest.mark.parametrize("text", [
+        "EN à 8/10",
+        "Apgar 10/10",
+        "au 1/3 supérieur",
+        "BNP 2000 pg/ml",
+        "poids 1950 g",
+        "VMP 7.5-11.2",
+        "pH 7.21/7.28",
+    ])
+    def test_not_a_date_in_standard(self, text):
+        assert spans(text) == []
+
+    def test_bare_forms_are_paranoid(self):
+        assert spans("Biologie 19/08 normale", mode="paranoid") == [("19/08", "DATE")]
+        assert spans("Hystérectomie 2018", mode="paranoid") == [("2018", "DATE")]
+
+    def test_full_date_is_one_span(self):
+        assert spans("revu le 18/07/2024") == [("18/07/2024", "DATE")]
+
+    def test_birth_date_needs_the_word_ne(self):
+        assert categories("en Médecine interne le 14/03/2025") == ["DATE"]
+        assert categories("transit spontané le 23/10/2024") == ["DATE"]
+        assert categories("né le 14/03/1950") == ["BIRTH_DATE"]
+
+
+# ── ZIP_CODE ─────────────────────────────────────────────────────────────────
+
+
+class TestZipCode:
+    def test_zip_and_city(self):
+        assert spans("29200 Brest") == [("29200 Brest", "ZIP_CODE")]
+
+    @pytest.mark.parametrize("text", ["Innohep 14000 UI par jour", "risque < 1/10000\n\nSuivi échographique"])
+    def test_dose_is_not_a_zip_code(self, text):
+        assert "ZIP_CODE" not in categories(text)
+
+
+# ── Paranoid: every name, whatever it costs ──────────────────────────────────
+
+
+class TestParanoidNames:
+    @pytest.mark.parametrize("text,hidden", [
+        ("vu par le docteur zzyx ce jour", "zzyx"),
+        ("Madame Huguette Le coz, 80 ans", "coz"),
+        ("Signataire : Dr Anna Gomez aparicio.", "aparicio"),
+        ("Monsieur B. est sorti", "B."),
+        ("Je vois ce jour Roger Zzyx, 67 ans", "Zzyx"),
+        ("Conclusion : Roger B., 85 ans", "B."),
+        ("Le patient M. Roger Zzyx, 65 ans", "Zzyx"),
+    ])
+    def test_name_is_masked(self, text, hidden):
+        assert hidden not in unpii.mask(text, mode="paranoid")
+
+    def test_known_name_after_elided_article(self):
+        assert unpii.mask("hospitalisation d'Anita ce jour") == "hospitalisation d'<PERSON> ce jour"
+
+    def test_overlapping_detections_are_merged(self):
+        text = "Le patient M. Roger Zzyx, 65 ans"
+        covered = [text[s.start:s.end] for s in unpii.find_spans(text, mode="paranoid")]
+        assert any("Roger Zzyx" in c for c in covered)

@@ -1,6 +1,8 @@
 Paris
 Marseille
+Lyon
 Toulouse
+Nice
 Nantes
 Montpellier
 Strasbourg
@@ -14,6 +16,7 @@ Havre
 Dijon
 Grenoble
 Angers
+Tours
 Villeurbanne
 Saint-Denis
 Nîmes
@@ -2048,7 +2051,6 @@ Val d'Hazey
 Champniers
 Acoua
 Longuyon
-Hôpital
 Baisieux
 Mignaloux-Beauvoir
 Dives-sur-Mer

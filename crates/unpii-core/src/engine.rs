@@ -25,6 +25,8 @@ static LANGUAGES: [Language; 2] = [
             ("names.txt", include_str!("../../../lang/fr/names.txt")),
             ("cities.txt", include_str!("../../../lang/fr/cities.txt")),
             ("regions.txt", include_str!("../../../lang/fr/regions.txt")),
+            ("countries.txt", include_str!("../../../lang/fr/countries.txt")),
+            ("common_words.txt", include_str!("../../../lang/fr/common_words.txt")),
             ("whitelist.txt", include_str!("../../../lang/fr/whitelist.txt")),
         ],
         engine: OnceLock::new(),
@@ -117,6 +119,13 @@ impl Engine {
         let mut groups: Vec<PiiCategory> = parsed.groups.iter().map(|g| g.category.clone()).collect();
         groups.sort_by_key(|c| c.label());
 
+        let mut common_words = HashSet::new();
+        for file_name in &parsed.common_words_files {
+            for word in parse_keyword_file(file(file_name)?) {
+                common_words.insert(lowercase_same_offsets(&word));
+            }
+        }
+
         let mut blacklists = Vec::new();
         for group in &parsed.groups {
             let mut words = Vec::new();
@@ -129,7 +138,7 @@ impl Engine {
                     words.push((word, group.category.clone()));
                 }
             }
-            if let Some(ks) = KeywordSet::build(words) {
+            if let Some(ks) = KeywordSet::build(words, &common_words) {
                 blacklists.push(ks);
             }
         }
@@ -150,14 +159,17 @@ impl Engine {
 
     /// Detect all PII spans in text.
     pub fn find_spans(&self, text: &str, opts: &MaskOptions) -> Vec<Span> {
+        // 1. Regex detection. Standard patterns carry an explicit context
+        // ("Dr X", "Nom : X", an address): the whitelist does not apply to them.
+        let explicit = self.rules.find_standard_spans(text);
         let mut spans = Vec::new();
+        if opts.paranoid {
+            spans.extend(self.rules.find_paranoid_spans(text));
+        }
 
-        // 1. Regex detection
-        spans.extend(self.rules.find_spans(text, opts.paranoid));
-
-        // 2. Blacklist detection
+        // 2. Blacklist detection (capitalized words only, unless paranoid)
         for ks in &self.blacklists {
-            spans.extend(ks.find_spans(text));
+            spans.extend(ks.find_spans(text, opts.paranoid));
         }
 
         // 3. Extra words (case-insensitive, word boundary)
@@ -187,6 +199,7 @@ impl Engine {
         }
 
         // 4. Whitelist: remove spans that overlap with protected words
+        // (keyword lists, extra words and paranoid patterns)
         if let Some(ref ws) = self.whitelist {
             let protected = ws.find_protected_spans(text);
             spans.retain(|span| {
@@ -195,6 +208,8 @@ impl Engine {
                     .any(|(ws, we)| span.start < *we && span.end > *ws)
             });
         }
+
+        spans.extend(explicit);
 
         // 5. Filter by ignore_groups
         if !opts.ignore_groups.is_empty() {
@@ -307,6 +322,17 @@ mod language_tests {
             ["BIRTH_DATE", "DATE", "EMAIL", "IBAN", "LOCATION", "NUMBER", "PERSON", "PHONE", "SSN", "URL", "ZIP_CODE"]
         );
         assert_eq!(en, ["BIRTH_DATE", "DATE", "EMAIL", "IBAN", "LOCATION", "PERSON", "PHONE", "URL"]);
+    }
+
+    #[test]
+    fn whitelist_yields_to_an_explicit_context() {
+        let engine = Engine::for_lang("fr").unwrap();
+        let opts = MaskOptions::default();
+        assert_eq!(engine.mask("nodosités de Bouchard", &opts), "nodosités de Bouchard");
+        assert_eq!(engine.mask("vu par le Dr Bouchard", &opts), "vu par le Dr <PERSON>");
+        assert_eq!(engine.mask("Nom : Fournier", &opts), "Nom : <PERSON>");
+        let paranoid = MaskOptions { paranoid: true, ..Default::default() };
+        assert_eq!(engine.mask("maladie de Parkinson", &paranoid), "maladie de Parkinson");
     }
 
     #[test]

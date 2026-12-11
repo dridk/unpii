@@ -27,6 +27,8 @@ pub struct RuleSet {
 struct RulesFile {
     #[serde(default)]
     whitelist_files: Vec<String>,
+    #[serde(default)]
+    common_words_files: Vec<String>,
     #[serde(flatten)]
     groups: HashMap<String, GroupDef>,
 }
@@ -50,6 +52,8 @@ struct LevelDef {
 /// Parsed (but not yet compiled) rules from YAML.
 pub struct ParsedRules {
     pub whitelist_files: Vec<String>,
+    /// Blacklist keywords that are also ordinary words of the language.
+    pub common_words_files: Vec<String>,
     pub groups: Vec<ParsedGroup>,
 }
 
@@ -89,6 +93,7 @@ impl ParsedRules {
 
         Ok(ParsedRules {
             whitelist_files: file.whitelist_files,
+            common_words_files: file.common_words_files,
             groups,
         })
     }
@@ -122,6 +127,21 @@ impl RuleSet {
         if paranoid {
             collect_spans(&self.paranoid, text, &mut spans);
         }
+        spans
+    }
+
+    /// Spans of the standard patterns only. Their context is explicit
+    /// ("Dr X", "Nom : X"), so the whitelist does not override them.
+    pub fn find_standard_spans(&self, text: &str) -> Vec<Span> {
+        let mut spans = Vec::new();
+        collect_spans(&self.standard, text, &mut spans);
+        spans
+    }
+
+    /// Spans of the paranoid-only patterns.
+    pub fn find_paranoid_spans(&self, text: &str) -> Vec<Span> {
+        let mut spans = Vec::new();
+        collect_spans(&self.paranoid, text, &mut spans);
         spans
     }
 }
@@ -165,6 +185,8 @@ mod tests {
         let yaml = r#"
 whitelist_files:
   - whitelist.txt
+common_words_files:
+  - common_words.txt
 
 NOM:
   standard:
@@ -183,6 +205,7 @@ EMAIL:
 "#;
         let parsed = ParsedRules::from_yaml(yaml).unwrap();
         assert_eq!(parsed.whitelist_files, vec!["whitelist.txt"]);
+        assert_eq!(parsed.common_words_files, vec!["common_words.txt"]);
         assert_eq!(parsed.groups.len(), 2);
     }
 

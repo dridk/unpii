@@ -12,7 +12,7 @@ Rust core (PyO3/maturin) with rayon parallelism. Rules externalized in YAML.
 - `python/unpii/` — Python package (re-exports, `mask_series`/`mask_dataframe` wrappers)
 - `python/unpii/bench.py` — `bench` / `bench_to_dataframe`: per-label detection metrics against annotated JSONL (`{"text", "spans": [{"start", "end", "label"}]}`), stdlib only. `bench/convert_ai4privacy.py` produces that format from ai4privacy. `bench/annotate_privacy_filter.py` produces it from a folder of `.txt` files annotated locally by openai/privacy-filter (silver reference, needs `transformers>=5.6` + `torch`). `unpii.bench.score(data, detect, known)` is the same scoring for any detector; `bench/bench_eds_pseudo.py` uses it to print the `unpii bench` table for eds-pseudo alone (needs `edsnlp` + `eds-pseudo` + `torch`).
 - `python/unpii/cli/` — `unpii` command (argparse, entry point `unpii.cli:main`). One subcommand = one module exposing `add_parser(subparsers)` and `run(args) -> int`, registered in `COMMANDS` (`mask`, `spans`, `bench`). Heavy imports go inside `run`.
-- `lang/fr/` — French rules (rules.yaml, names.txt, cities.txt, regions.txt, whitelist.txt)
+- `lang/fr/` — French rules (rules.yaml, names.txt, cities.txt, regions.txt, countries.txt, common_words.txt, whitelist.txt)
 - `lang/en/` — English rules (rules.yaml only, no word lists: PERSON, BIRTH_DATE, LOCATION, PHONE, EMAIL, DATE, IBAN, URL). Street/title abbreviations are deliberately case-sensitive or restricted (MS, MR, CT, Dr are medical terms).
 - `tests/python/` — pytest test suite
 
@@ -33,6 +33,9 @@ uv run pytest tests/python/ -v
 - A keyword file referenced in rules.yaml but not embedded is a build error of the engine.
 - Each group (PERSON, PHONE, EMAIL, DATE, BIRTH_DATE, LOCATION, ZIP_CODE, SSN, IBAN, URL, NUMBER) has `standard` and `paranoid` levels. Paranoid is a superset of standard.
 - Blacklist files (names.txt, cities.txt) are per-group. Whitelist (whitelist.txt) is global.
+- Blacklist matching depends on the mode. Standard: the word must start with a capital letter in the text (`Martin`, `MARTIN`, not `martin`), and a word listed in `common_words_files` (root key of rules.yaml; names/cities that are also ordinary words: `bonne`, `passage`) is skipped at the start of a sentence or line. Paranoid: case-insensitive, no exception. `extra` words are always case-insensitive.
+- Paranoid favours recall on names over everything else: a PERSON list hit takes the capitalized words that follow it (`Roger Zzyx`, `Roger B.`), and a title masks the next word whatever its case, then the capitalized words, then one lowercase word after two name words or a particle (`docteur bouton`, `Mme Le coz`, `Dr Anna Gomez aparicio`). Judge it on the `masked` column of the bench, not on precision.
+- Short dates (DD/MM, year alone, month alone) need a leading date word in standard (`le 18/07`, `en 2018`); the bare forms are paranoid only (`8/10` is usually a score, `2000` a lab value).
 
 ### Capture Convention
 - No capturing group `()` in regex → mask the entire match.
@@ -51,10 +54,10 @@ uv run pytest tests/python/ -v
 
 ### Masking Pipeline
 1. Regex detection (per group, per mode)
-2. Blacklist (Aho-Corasick) → additional spans
-3. Whitelist (Aho-Corasick) → remove spans overlapping whitelisted words
+2. Blacklist (Aho-Corasick) → additional spans (capitalized words only in standard, see above)
+3. Whitelist (Aho-Corasick) → remove spans overlapping whitelisted words, except spans of standard regex patterns (explicit context: `Dr Bouchard`, `Nom : Fournier` stay masked)
 4. Filter by `ignore_groups`
-5. Resolve overlapping spans (keep longest)
+5. Resolve overlapping spans: merged into their union (no detected character is ever left unmasked), category of the longest
 6. Mask from end to start (`*****` or `<CATEGORY>`)
 
 ## Python API

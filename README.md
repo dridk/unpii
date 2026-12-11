@@ -187,12 +187,12 @@ The French rules (`lang="fr"`):
 
 | Category | Standard | Added by `paranoid` |
 |----------|----------|---------------------|
-| `PERSON` | Title + name, known first and last names | UPPERCASE / Titlecase patterns, initials |
+| `PERSON` | Title + name, known first and last names written with a capital letter | UPPERCASE / Titlecase patterns, initials, known names in lowercase, capitalized words after a known name, any word after a title whatever its case |
 | `PHONE` | French phone numbers | International numbers |
 | `EMAIL` | Valid emails | Anything with `@` |
-| `DATE` | DD/MM/YYYY, literal months, ISO | |
+| `DATE` | DD/MM/YYYY, literal months, ISO, MM/YYYY; DD/MM, year or month alone after a date word (*le 18/07*, *en 2018*) | DD/MM and year alone, without context |
 | `BIRTH_DATE` | *né(e) le* + date, *date de naissance* + date | |
-| `LOCATION` | Street number + type + name, known cities and regions | Street type + name, without number |
+| `LOCATION` | Street number + type + name, known cities, regions and countries written with a capital letter | Street type + name, without number, known places in lowercase |
 | `ZIP_CODE` | 5 digits + city name | |
 | `SSN` | French social security number (NIR) | |
 | `IBAN` | French IBAN | |
@@ -201,7 +201,13 @@ The French rules (`lang="fr"`):
 | `PII` | Your own words, passed with `extra=` | |
 
 Each match is replaced by `<CATEGORY>`, or by `*****` with `style="stars"`.
-Medical eponyms are protected by a whitelist, whatever rule matched them.
+Medical eponyms are protected by a whitelist: a listed name or a paranoid pattern never masks them.
+An explicit context still does: *maladie de Parkinson* is kept, *Dr Parkinson* is masked.
+
+In standard mode a word of the lists is masked only when it starts with a capital letter
+(*Martin*, *MARTIN*, not *martin*). A listed word that is also an ordinary French word
+(*Bonne*, *Claire*, *Passage*) is not masked at the start of a sentence, where the capital
+letter proves nothing. `mode="paranoid"` masks the lists whatever the case.
 
 ## Good to know
 
@@ -222,7 +228,8 @@ improve a rule, add a name, protect a medical term, or start your own language.
 |------|---------------|
 | `rules.yaml` | Regex patterns, grouped by category (`PERSON`, `PHONE`, `DATE`…) and by level (`standard`, `paranoid`) |
 | `names.txt` | First and last names, one per line, masked as `PERSON` |
-| `cities.txt`, `regions.txt` | Places, one per line, masked as `LOCATION` |
+| `cities.txt`, `regions.txt`, `countries.txt` | Places, one per line, masked as `LOCATION` |
+| `common_words.txt` | Words of the lists above that are also ordinary words: not masked at the start of a sentence in standard mode |
 | `whitelist.txt` | Medical terms that must never be masked |
 
 A rule in `rules.yaml` looks like this:
