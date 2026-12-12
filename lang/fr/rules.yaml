@@ -36,7 +36,7 @@ PERSON:
       # Titre + premier mot quelle que soit la casse, puis les mots à majuscule : "docteur bouton",
       # "Monsieur B.", "M Dupont". Un dernier mot en minuscules est pris après deux mots
       # ("Dr Anna Gomez aparicio", "Mme Riyan Ortiz de la rosa") ou après une particule ("Mme Le coz").
-      - '\b(?:(?i:Docteur|Dr|Professeur|Prof|Pr|Monsieur|Mr|Madame|Mme|Mlle)|M)(?:\.[ \t]*|[ \t]+)((?:\p{Lu}\.|\p{L}[\p{L}''’\-]+)(?:[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit|mo)[ \t]+){0,2}(?:\p{Lu}\.|\p{Lu}[\p{L}''’\-]+)){1,3}[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit|mo)[ \t]+){0,2}\p{Ll}[\p{L}''’\-]{2,}|(?:De|Du|Des|Da|Di|Le|La|Mc|St|Ten|Van|Von|El|Al|Ben)[ \t]+\p{Ll}[\p{L}''’\-]{2,}|(?:\p{Lu}\.|\p{L}[\p{L}''’\-]+)(?:[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit|mo)[ \t]+){0,2}(?:\p{Lu}\.|\p{Lu}[\p{L}''’\-]+)){0,3})'
+      - '\b(?:(?i:Docteur|Dr|Professeur|Prof|Pr|Monsieur|Mr|Madame|Mme|Mlle)|M)(?:\.[ \t]*|[ \t]+)((?:\p{Lu}\.|\p{L}[\p{L}''’\-]+)(?:[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit)[ \t]+){0,2}(?:\p{Lu}\.|\p{Lu}[\p{L}''’\-]+)){1,3}[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit)[ \t]+){0,2}\p{Ll}[\p{L}''’\-]{2,}|(?:De|Du|Des|Da|Di|Le|La|Mc|St|Ten|Van|Von|El|Al|Ben)[ \t]+\p{Ll}[\p{L}''’\-]{2,}|(?:\p{Lu}\.|\p{L}[\p{L}''’\-]+)(?:[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit)[ \t]+){0,2}(?:\p{Lu}\.|\p{Lu}[\p{L}''’\-]+)){0,3})'
 
 PHONE:
   standard:
