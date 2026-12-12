@@ -5,7 +5,7 @@ use crate::keywords::{
 use crate::masker::{apply_mask, MaskMode};
 use crate::rules::{ParsedRules, RuleSet};
 use crate::span::{resolve_overlaps, Span};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// Capitalized words that a known name takes after it in standard mode
@@ -58,11 +58,15 @@ pub struct Engine {
 }
 
 /// Options for a mask/find_spans call.
+#[derive(Clone)]
 pub struct MaskOptions {
     pub mode: MaskMode,
     pub paranoid: bool,
     pub ignore_groups: HashSet<PiiCategory>,
     pub extra: Vec<String>,
+    /// Text written in place of a category instead of what `mode` gives
+    /// (`PERSON` → "Dupont"). Categories not listed follow `mode`.
+    pub replacements: HashMap<PiiCategory, String>,
 }
 
 impl Default for MaskOptions {
@@ -72,6 +76,7 @@ impl Default for MaskOptions {
             paranoid: false,
             ignore_groups: HashSet::new(),
             extra: Vec::new(),
+            replacements: HashMap::new(),
         }
     }
 }
@@ -258,7 +263,7 @@ impl Engine {
     /// Detect and mask PII in text.
     pub fn mask(&self, text: &str, opts: &MaskOptions) -> String {
         let spans = self.find_spans(text, opts);
-        apply_mask(text, &spans, &opts.mode)
+        apply_mask(text, &spans, &opts.mode, &opts.replacements)
     }
 
     /// Like [`Engine::find_spans`], but a panic is returned as an `Err` with its message.
@@ -377,6 +382,19 @@ mod language_tests {
         let text = "Marie-Louise Bouchard";
         assert_eq!(engine.mask(text, &MaskOptions::default()), "<PERSON> Bouchard");
         assert_eq!(engine.mask(text, &paranoid), "<PERSON> Bouchard");
+    }
+
+    #[test]
+    fn replacements_override_the_mode_per_category() {
+        let engine = Engine::for_lang("fr").unwrap();
+        let mut opts = MaskOptions::default();
+        opts.replacements.insert(PiiCategory::Person, "Dupont".to_string());
+        assert_eq!(engine.mask("Dr Martin à Besançon", &opts), "Dr Dupont à <LOCATION>");
+        opts.replacements.insert(PiiCategory::Custom("PII".to_string()), "X".to_string());
+        opts.extra.push("scanner".to_string());
+        assert_eq!(engine.mask("Dr Martin, scanner", &opts), "Dr Dupont, X");
+        // Detection is unchanged.
+        assert_eq!(engine.find_spans("Dr Martin à Besançon", &opts).len(), 2);
     }
 
     #[test]

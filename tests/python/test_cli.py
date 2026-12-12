@@ -130,6 +130,49 @@ class TestMask:
         assert out == unpii.mask(text, extra=["Zorglub"])
         assert "Zorglub" not in out
 
+    def test_replace(self, capsys, stdin):
+        stdin(TEXT)
+        code, out, _ = run(
+            capsys, "mask", "--replace", "person=Dupont", "--replace", "PHONE=01 23 45 67 89",
+        )
+        assert code == 0
+        assert out == "Dr Dupont au 01 23 45 67 89, email: <EMAIL>"
+
+    def test_replace_text_may_contain_equals_or_be_empty(self, capsys, stdin):
+        stdin("Dr Martin")
+        _, out, _ = run(capsys, "mask", "--replace", "PERSON=a=b")
+        assert out == "Dr a=b"
+        stdin("Dr Martin")
+        _, out, _ = run(capsys, "mask", "--replace", "PERSON=")
+        assert out == "Dr "
+
+    def test_replace_extra_words(self, capsys, stdin):
+        stdin("le projet Zorglub avance")
+        _, out, _ = run(capsys, "mask", "--extra", "Zorglub", "--replace", "PII=X")
+        assert out == "le projet X avance"
+
+    def test_replace_malformed(self, capsys, stdin):
+        stdin(TEXT)
+        code, out, err = run(capsys, "mask", "--replace", "PERSON")
+        assert code == 1
+        assert out == ""
+        assert "GROUP=TEXT" in err
+
+    def test_replace_unknown_group(self, capsys, stdin):
+        stdin(TEXT)
+        code, out, err = run(capsys, "mask", "--lang", "en", "--replace", "SSN=0")
+        assert code == 1
+        assert out == ""
+        assert "SSN" in err and "EMAIL" in err and "PII" in err
+
+    def test_replace_many_files_to_dir(self, capsys, tmp_path):
+        f = tmp_path / "note.txt"
+        f.write_text("Dr Martin", encoding="utf-8")
+        out_dir = tmp_path / "out"
+        code, _, _ = run(capsys, "mask", "--replace", "PERSON=Dupont", str(f), "-o", str(out_dir))
+        assert code == 0
+        assert (out_dir / "note.txt").read_text(encoding="utf-8") == "Dr Dupont"
+
     def test_invalid_style(self, capsys):
         with pytest.raises(SystemExit) as exc:
             main(["mask", "--style", "nope"])

@@ -40,6 +40,7 @@ text = "Dr Martin au 06 12 34 56 78"
 unpii.mask(text)                           # → "Dr <PERSON> au <PHONE>"
 unpii.mask(text, style="stars")            # → "Dr ***** au *****"
 unpii.mask(text, ignore_groups=["PHONE"])  # → "Dr <PERSON> au 06 12 34 56 78"
+unpii.mask(text, replacements={"PERSON": "Dupont"})  # → "Dr Dupont au <PHONE>"
 ```
 
 **You already know the patient's name?** Pass it. Matching is case-insensitive, on whole words:
@@ -117,6 +118,7 @@ unpii mask *.txt -o out/                   # many files in parallel, one output 
 unpii spans report.txt                     # dry run: START-END, CATEGORY, text
 unpii mask --style stars --mode paranoid --ignore PHONE --extra Dupont report.txt
 unpii mask --lang en report.txt            # English rules (default: fr)
+unpii mask --replace PERSON=Dupont --replace "PHONE=01 23 45 67 89" report.txt
 ```
 
 Each file is one document, and stdin is read when no file is given.
@@ -256,6 +258,8 @@ The French rules (`lang="fr"`):
 | `PII` | Your own words, passed with `extra=` | |
 
 Each match is replaced by `<CATEGORY>`, or by `*****` with `style="stars"`.
+`replacements={"PERSON": "Dupont", "PHONE": "01 23 45 67 89"}` writes a text of your own in place of the listed groups, to keep the text readable; the other groups follow `style`.
+A full name detected as several neighbouring matches gets the text once. An unknown group is a `ValueError`.
 Medical eponyms are protected by a whitelist: a listed name or a paranoid pattern never masks them.
 An explicit context still does: *maladie de Parkinson* is kept, *Dr Parkinson* is masked.
 

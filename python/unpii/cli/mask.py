@@ -10,6 +10,8 @@ from ._common import (
 
 # Files read, masked (in parallel) and written per round: bounds memory.
 BATCH_SIZE = 1000
+# Group of the --extra words.
+EXTRA_GROUP = "PII"
 
 
 def add_parser(subparsers):
@@ -31,6 +33,11 @@ def add_parser(subparsers):
         "--style", choices=("placeholder", "stars"), default="placeholder",
         help="<CATEGORY> placeholders or ***** (default: placeholder)",
     )
+    parser.add_argument(
+        "--replace", metavar="GROUP=TEXT", action="append", default=[],
+        help="write TEXT in place of GROUP instead of what --style gives, repeatable "
+             "(PERSON=Dupont; PII is the group of the --extra words)",
+    )
     add_detection_options(parser)
     return parser
 
@@ -41,6 +48,7 @@ def run(args) -> int:
         args.parser.error("several input files: use -o DIR to write one output per file")
     try:
         check_detection_options(args)
+        args.replacements = _parse_replacements(args)
         if args.output_dir:
             _to_directory(files, args)
         else:
@@ -50,6 +58,26 @@ def run(args) -> int:
     return 0
 
 
+def _parse_replacements(args) -> dict[str, str]:
+    """``--replace GROUP=TEXT`` values as a dict, groups checked against --lang."""
+    from .. import groups
+
+    known = [*groups(args.lang), EXTRA_GROUP]
+    replacements = {}
+    for item in args.replace:
+        group, sep, text = item.partition("=")
+        if not sep:
+            raise CliError(f"--replace {item!r}: expected GROUP=TEXT")
+        group = group.strip().upper()
+        if group not in known:
+            raise CliError(
+                f"unknown group {group!r} for language {args.lang!r} "
+                f"(choose from {', '.join(known)})"
+            )
+        replacements[group] = text
+    return replacements
+
+
 def _to_stdout(path, args) -> None:
     from .. import mask
 
@@ -57,6 +85,7 @@ def _to_stdout(path, args) -> None:
     write_stdout(mask(
         text, style=args.style, mode=args.mode,
         ignore_groups=args.ignore, extra=args.extra, lang=args.lang,
+        replacements=args.replacements,
     ))
 
 
@@ -75,6 +104,7 @@ def _to_directory(files, args) -> None:
         results = mask_batch(
             texts, style=args.style, mode=args.mode,
             ignore_groups=args.ignore, extra=args.extra, lang=args.lang,
+            replacements=args.replacements,
         )
         for target, result in zip(targets[i:i + BATCH_SIZE], results):
             try:

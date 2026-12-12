@@ -60,7 +60,7 @@ uv run pytest tests/python/ -v
 3. Whitelist (Aho-Corasick) → remove spans overlapping whitelisted words, except spans of standard regex patterns (explicit context: `Dr Bouchard`, `Nom : Fournier` stay masked)
 4. Filter by `ignore_groups`
 5. Resolve overlapping spans: merged into their union (no detected character is ever left unmasked), category of the longest
-6. Mask from end to start (`*****` or `<CATEGORY>`)
+6. Mask each span: the text given for its group in `replacements` if any, else `*****` or `<CATEGORY>`. Neighbouring spans of a replaced group separated only by spaces get one replacement (`Jean Dupont` → `Dupont`).
 
 ## Python API
 
@@ -70,6 +70,7 @@ import unpii
 unpii.mask("Dr Martin au 06 12 34 56 78")
 unpii.mask(text, style="stars", mode="paranoid", ignore_groups=["PHONE"])
 unpii.mask(text, extra=["Dupont"])  # custom words → <PII>
+unpii.mask(text, replacements={"PERSON": "Dupont"})  # fixed text instead of <PERSON>; other groups follow style; "PII" = extra words; unknown group → ValueError (also mask_batch, mask_series, mask_dataframe, CLI --replace GROUP=TEXT)
 unpii.find_spans(text)  # dry-run, returns list[Span]
 unpii.mask(text, lang="en")  # lang= on every function, default "fr"; unknown → ValueError
 unpii.languages()       # ["fr", "en"]

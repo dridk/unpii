@@ -12,6 +12,7 @@ def mask_series(
     mode: str = "standard",
     ignore_groups: list[str] | None = None,
     lang: str = "fr",
+    replacements: dict[str, str] | None = None,
 ):
     """Mask PII in a Polars Series. Returns a new Series.
 
@@ -24,6 +25,9 @@ def mask_series(
         mode: "standard" or "paranoid".
         ignore_groups: PII categories to skip.
         lang: Language of the rules, one of ``unpii.languages()``.
+        replacements: Text written in place of a group instead of what
+            ``style`` gives, e.g. ``{"PERSON": "Dupont"}``. ``"PII"`` is the
+            group of the extra words.
     """
     import polars as pl
 
@@ -41,6 +45,7 @@ def mask_series(
         mode=mode,
         ignore_groups=ignore_groups,
         lang=lang,
+        replacements=replacements,
     )
 
     return pl.Series(series.name, results)
@@ -57,6 +62,7 @@ def mask_dataframe(
     mode: str = "standard",
     ignore_groups: list[str] | None = None,
     lang: str = "fr",
+    replacements: dict[str, str] | None = None,
 ):
     """Mask PII in a DataFrame column. Returns a new DataFrame.
 
@@ -71,6 +77,9 @@ def mask_dataframe(
         mode: "standard" or "paranoid".
         ignore_groups: PII categories to skip.
         lang: Language of the rules, one of ``unpii.languages()``.
+        replacements: Text written in place of a group instead of what
+            ``style`` gives, e.g. ``{"PERSON": "Dupont"}``. ``"PII"`` is the
+            group of the extra words.
     """
     col_series = None
     if mask_from_columns:
@@ -84,6 +93,7 @@ def mask_dataframe(
         mode=mode,
         ignore_groups=ignore_groups,
         lang=lang,
+        replacements=replacements,
     )
 
     target = new_column or column

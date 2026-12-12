@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use std::collections::HashMap;
 use std::ffi::CString;
 
 use pyo3::exceptions::{PyRuntimeError, PyRuntimeWarning, PyValueError};
@@ -42,7 +43,17 @@ impl From<Span> for PySpan {
     }
 }
 
-fn parse_opts(style: &str, mode: &str, ignore_groups: Option<Vec<String>>, extra: Option<Vec<String>>) -> MaskOptions {
+/// Label of the spans produced by `extra` words.
+const EXTRA_LABEL: &str = "PII";
+
+fn parse_opts(
+    engine: &Engine,
+    style: &str,
+    mode: &str,
+    ignore_groups: Option<Vec<String>>,
+    extra: Option<Vec<String>>,
+    replacements: Option<HashMap<String, String>>,
+) -> PyResult<MaskOptions> {
     let mask_mode = MaskMode::from_str(style);
     let paranoid = mode == "paranoid";
     let ignore = ignore_groups
@@ -51,12 +62,37 @@ fn parse_opts(style: &str, mode: &str, ignore_groups: Option<Vec<String>>, extra
         .map(|s| PiiCategory::from_label(s))
         .collect();
 
-    MaskOptions {
+    Ok(MaskOptions {
         mode: mask_mode,
         paranoid,
         ignore_groups: ignore,
         extra: extra.unwrap_or_default(),
+        replacements: parse_replacements(engine, replacements.unwrap_or_default())?,
+    })
+}
+
+/// Keys are group labels (case-insensitive) of the language, or `PII` for the
+/// `extra` words. An unknown key is a `ValueError`: a typo must not be silent.
+fn parse_replacements(
+    engine: &Engine,
+    replacements: HashMap<String, String>,
+) -> PyResult<HashMap<PiiCategory, String>> {
+    let mut out = HashMap::with_capacity(replacements.len());
+    for (label, text) in replacements {
+        let category = PiiCategory::from_label(&label);
+        let known = engine.groups().contains(&category) || category.label() == EXTRA_LABEL;
+        if !known {
+            let mut available: Vec<String> = engine.groups().iter().map(|c| c.label()).collect();
+            available.push(EXTRA_LABEL.to_string());
+            return Err(PyValueError::new_err(format!(
+                "unknown group {:?} in replacements (available: {})",
+                label,
+                available.join(", ")
+            )));
+        }
+        out.insert(category, text);
     }
+    Ok(out)
 }
 
 /// Engine of an embedded language; an unknown code is a `ValueError`.
@@ -71,7 +107,7 @@ fn internal_error(msg: String) -> PyErr {
 }
 
 #[pyfunction]
-#[pyo3(signature = (text, *, style="placeholder", mode="standard", ignore_groups=None, extra=None, lang="fr"))]
+#[pyo3(signature = (text, *, style="placeholder", mode="standard", ignore_groups=None, extra=None, lang="fr", replacements=None))]
 fn mask(
     text: &str,
     style: &str,
@@ -79,9 +115,10 @@ fn mask(
     ignore_groups: Option<Vec<String>>,
     extra: Option<Vec<String>>,
     lang: &str,
+    replacements: Option<HashMap<String, String>>,
 ) -> PyResult<String> {
     let engine = engine_for(lang)?;
-    let opts = parse_opts(style, mode, ignore_groups, extra);
+    let opts = parse_opts(engine, style, mode, ignore_groups, extra, replacements)?;
     engine.try_mask(text, &opts).map_err(internal_error)
 }
 
@@ -95,7 +132,7 @@ fn find_spans(
     lang: &str,
 ) -> PyResult<Vec<PySpan>> {
     let engine = engine_for(lang)?;
-    let opts = parse_opts("placeholder", mode, ignore_groups, extra);
+    let opts = parse_opts(engine, "placeholder", mode, ignore_groups, extra, None)?;
     let spans = engine.try_find_spans(text, &opts).map_err(internal_error)?;
 
     // Build byte-offset → char-offset lookup table
@@ -121,7 +158,8 @@ fn find_spans(
 }
 
 #[pyfunction]
-#[pyo3(signature = (texts, *, mask_from_columns=None, extra=None, style="placeholder", mode="standard", ignore_groups=None, lang="fr"))]
+#[pyo3(signature = (texts, *, mask_from_columns=None, extra=None, style="placeholder", mode="standard", ignore_groups=None, lang="fr", replacements=None))]
+#[allow(clippy::too_many_arguments)]
 fn mask_batch(
     py: Python<'_>,
     texts: Vec<Option<String>>,
@@ -131,9 +169,10 @@ fn mask_batch(
     mode: &str,
     ignore_groups: Option<Vec<String>>,
     lang: &str,
+    replacements: Option<HashMap<String, String>>,
 ) -> PyResult<Vec<Option<String>>> {
     let engine = engine_for(lang)?;
-    let base_opts = parse_opts(style, mode, ignore_groups, extra);
+    let base_opts = parse_opts(engine, style, mode, ignore_groups, extra, replacements)?;
     let mask_cols = mask_from_columns.unwrap_or_default();
 
     let results = py.allow_threads(|| {
@@ -157,12 +196,7 @@ fn mask_batch(
                         opt_val
                             .as_deref()
                             .map(|value| {
-                                let mut opts = MaskOptions {
-                                    mode: base_opts.mode.clone(),
-                                    paranoid: base_opts.paranoid,
-                                    ignore_groups: base_opts.ignore_groups.clone(),
-                                    extra: base_opts.extra.clone(),
-                                };
+                                let mut opts = base_opts.clone();
                                 for col in &mask_cols {
                                     if let Some(Some(word)) = col.get(idx) {
                                         if !word.is_empty() {
