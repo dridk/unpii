@@ -94,12 +94,15 @@ impl KeywordSet {
 
             let cat = self.categories[mat.pattern().as_usize()].clone();
             // Paranoid: a known name takes the capitalized words that follow it
-            // ("Yolann Metivier", "Roger B.").
-            let end = if paranoid && cat == PiiCategory::Person {
-                extend_right_over_names(text, end, 2)
-            } else {
-                end
-            };
+            // ("Yolann Metivier", "Roger B."). The name alone is kept as its own
+            // span: when the whitelist rejects the extended one ("Marie-Louise
+            // Bouchard", Bouchard being a medical eponym), the name stays masked.
+            if paranoid && cat == PiiCategory::Person {
+                let extended = extend_right_over_names(text, end, 2);
+                if extended > end {
+                    spans.push(Span::new(start, extended, cat.clone()));
+                }
+            }
             spans.push(Span::new(start, end, cat));
         }
         spans
@@ -386,9 +389,13 @@ mod tests {
             ("vu Roger ce jour", "Roger"),
             ("vu Roger\nConclusion", "Roger"),
         ] {
+            // The extended span comes first, then the name alone (kept for the
+            // case where the whitelist rejects the extension).
             let spans = ks.find_spans(text, true);
-            assert_eq!(spans.len(), 1, "{text}");
-            assert_eq!(&text[spans[0].start..spans[0].end], expected);
+            let found: Vec<&str> = spans.iter().map(|s| &text[s.start..s.end]).collect();
+            assert_eq!(found[0], expected, "{text}");
+            assert_eq!(*found.last().unwrap(), "Roger", "{text}");
+            assert_eq!(found.len(), if expected == "Roger" { 1 } else { 2 }, "{text}");
         }
         // In standard the keyword match is the word alone: the engine extends it.
         let text = "vu Roger Zzyx ce jour";

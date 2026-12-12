@@ -850,3 +850,25 @@ class TestParanoidInitialAndUppercaseName:
     @pytest.mark.parametrize("text", ["S. SCHUTZ", "B CABON", "SCHUTZ S.", "CABON B", "E. COLI", "HEPATITE B ANTIGENE"])
     def test_untouched_in_standard(self, text):
         assert unpii.mask(text) == text
+
+
+class TestParanoidIsASupersetOfStandard:
+    """Every character masked in standard is masked in paranoid."""
+
+    @pytest.mark.parametrize("text", [
+        "Marie-Louise Bouchard",
+        "Signataire : Marie-Louise Bouchard",
+        "3 Ryan Avenue, San Antonio Northwest Los Angeles",
+        "Interne : Adrien Leclerc",
+        "PRENOM : Zoé Sexe : F",
+        "Vu par Jean Parkinson ce jour",
+        "Mme le Cornu, née le 12/03/1950 à Brest, tél 06 12 34 56 78",
+    ])
+    def test_superset(self, text):
+        def masked(mode):
+            return {i for s in unpii.find_spans(text, mode=mode) for i in range(s.start, s.end)}
+
+        assert masked("standard") <= masked("paranoid")
+
+    def test_name_before_a_whitelisted_word(self):
+        assert unpii.mask("Marie-Louise Bouchard", mode="paranoid") == "<PERSON> Bouchard"

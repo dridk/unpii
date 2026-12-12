@@ -371,6 +371,15 @@ mod language_tests {
     }
 
     #[test]
+    fn paranoid_keeps_a_name_followed_by_a_whitelisted_word() {
+        let engine = Engine::default_engine();
+        let paranoid = MaskOptions { paranoid: true, ..Default::default() };
+        let text = "Marie-Louise Bouchard";
+        assert_eq!(engine.mask(text, &MaskOptions::default()), "<PERSON> Bouchard");
+        assert_eq!(engine.mask(text, &paranoid), "<PERSON> Bouchard");
+    }
+
+    #[test]
     fn missing_keyword_file_is_an_error() {
         let yaml = "PERSON:\n  standard:\n    blacklist_files:\n      - absent.txt\n";
         let err = Engine::build(yaml, &[]).err().unwrap();
