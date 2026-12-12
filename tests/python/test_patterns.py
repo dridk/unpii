@@ -872,3 +872,74 @@ class TestParanoidIsASupersetOfStandard:
 
     def test_name_before_a_whitelisted_word(self):
         assert unpii.mask("Marie-Louise Bouchard", mode="paranoid") == "<PERSON> Bouchard"
+
+
+# ── Labeled fields, addresses anchored by a zip code, DD-MM after a date word ─
+
+
+class TestRoleLabel:
+    @pytest.mark.parametrize("text,name", [
+        ("Interne : Luc Zzyx", "Luc Zzyx"),
+        ("Patiente : Mme Nicole Le Goff, née en 1950", "Nicole Le Goff"),
+        ("Personne de confiance : Zoé Zzyx (fille)", "Zoé Zzyx"),
+        ("Sage-femme : Zzyx Qwert", "Zzyx Qwert"),
+        ("Médecin : Zzyx Qwert", "Zzyx Qwert"),
+    ])
+    def test_masked(self, text, name):
+        assert (name, "PERSON") in spans(text)
+
+    @pytest.mark.parametrize("text", [
+        "Préparation du patient : Moviprep",
+        "naissance enfant : Féminin 2835 g",
+    ])
+    def test_one_word_is_not_a_name(self, text):
+        assert "PERSON" not in categories(text)
+
+
+class TestPhoneLabel:
+    @pytest.mark.parametrize("text", ["Tél : 00 68 53 53 43", "Téléphone 00.68.53.53.43", "Fax: 0068535343"])
+    def test_labeled_number(self, text):
+        assert categories(text) == ["PHONE"]
+
+    def test_unlabeled_number_with_unknown_prefix(self):
+        assert "PHONE" not in categories("dossier 00 68 53 53 43")
+
+
+class TestAddress:
+    @pytest.mark.parametrize("text,street", [
+        ("Adresse : 59 Fournirue, 76170 Lillebonne", "59 Fournirue"),
+        ("80 lotissement la Vigie\n68200 Mulhouse", "80 lotissement la Vigie"),
+        ("habite 12 cité des Fleurs", "12 cité des Fleurs"),
+    ])
+    def test_street_is_masked(self, text, street):
+        assert any(street in found and label == "LOCATION" for found, label in spans(text))
+
+    def test_number_glued_to_a_letter_is_not_an_address(self):
+        assert "LOCATION" not in categories("à partir de J7, passage à un rythme régulier")
+
+    def test_lab_values_before_a_number_are_not_an_address(self):
+        assert "LOCATION" not in categories("pl 342, leuco 10300 G/L")
+
+    @pytest.mark.parametrize("text", ["76600 Le Havre", "17000 La Rochelle", "93260 Les Lilas", "94240 L'Haÿ-les-Roses"])
+    def test_zip_and_city_with_article(self, text):
+        assert spans(text) == [(text, "ZIP_CODE")]
+
+
+class TestDatesInContext:
+    def test_day_month_with_a_dash_after_a_date_word(self):
+        assert spans("hospitalisé du 01-09 au 09-09-25") == [("01-09", "DATE"), ("09-09-25", "DATE")]
+
+    @pytest.mark.parametrize("text", ["VMP 7.5-11.2", "dose de 10-12 mg", "Apgar 09-10"])
+    def test_not_a_date_in_standard(self, text):
+        assert spans(text) == []
+
+
+class TestListNameTakesNextWord:
+    @pytest.mark.parametrize("text,expected", [
+        ("Je vois ce jour Nicole Zzyx, 67 ans", "Je vois ce jour <PERSON>, 67 ans"),
+        ("vu avec Nicole ce jour", "vu avec <PERSON> ce jour"),
+        ("PRENOM : Zoé Sexe : F", "PRENOM : <PERSON> Sexe : F"),
+        ("vit en Sierra Leone", "vit en <LOCATION>"),
+    ])
+    def test_standard(self, text, expected):
+        assert unpii.mask(text) == expected

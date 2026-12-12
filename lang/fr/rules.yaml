@@ -27,7 +27,7 @@ PERSON:
       # Champ étiqueté désignant une personne : "Patient : Noël Vasseur", "Personne de confiance :
       # Zoé Le Goff", "Dicté par Bob Schutz". Au moins deux mots à majuscule ("Patient : Autonome"
       # n'est pas un nom). Après un titre, la règle des titres s'applique seule (pas de capture).
-      - '(?:(?i:\b(?:patiente?|concerne|personne[ \t]+(?:de[ \t]+confiance|[aà][ \t]+pr[eé]venir)|m[eé]decin[ \t]+(?:traitant|r[eé]f[eé]rent|adresseur|prescripteur|responsable)|signataire|chef(?:fe)?[ \t]+de[ \t]+(?:service|clinique)|praticien(?:ne)?[ \t]+hospitali(?:er|[eè]re)|chirurgien(?:ne)?|anesth[eé]siste|op[eé]rateur|r[eé]dacteur))[ \t]*:|(?i:\b(?:dict[eé]|sign[eé]|r[eé]dig[eé]|valid[eé]|saisi|relu)e?(?:[ \t]+[eé]lectroniquement)?[ \t]+par)[ \t]*:?)[ \t]*(?:(?i:(?:le|la)[ \t]+)?(?i:docteure?|dr|professeure?|prof|pr|monsieur|mr|madame|mme|mademoiselle|mlle|m)\b\.?[ \t]+|((?:[dD][''’])?\p{Lu}[\p{L}''’\-]+(?:[ \t]+(?:(?:de|du|des|le|la|da|dos|van|von|den|der)[ \t]+)*(?:[dD][''’])?\p{Lu}[\p{L}''’\-]+){1,3}))'
+      - '(?:(?i:\b(?:patiente?|enfant|externe|sage-femme|concerne|personne[ \t]+(?:de[ \t]+confiance|[aà][ \t]+pr[eé]venir)|m[eé]decin(?:[ \t]+(?:traitant|r[eé]f[eé]rent|adresseur|prescripteur|responsable))?|signataires?|chef(?:fe)?[ \t]+de[ \t]+(?:service|clinique)|praticien(?:ne)?[ \t]+hospitali(?:er|[eè]re)|chirurgien(?:ne)?|anesth[eé]siste|op[eé]rateur|op[eé]ratrice|r[eé]dacteur|r[eé]dactrice))[ \t]*:|(?i:\b(?:dict[eé]|sign[eé]|r[eé]dig[eé]|valid[eé]|saisi|relu)e?(?:[ \t]+[eé]lectroniquement)?[ \t]+par)[ \t]*:?)[ \t]*(?:(?i:(?:le|la)[ \t]+)?(?i:docteure?|dr|professeure?|prof|pr|monsieur|mr|madame|mme|mademoiselle|mlle|m)\b\.?[ \t]+|((?:[dD][''’])?\p{Lu}[\p{L}''’\-]+(?:[ \t]+(?:(?:de|du|des|le|la|da|dos|van|von|den|der)[ \t]+)*(?:[dD][''’])?\p{Lu}[\p{L}''’\-]+){1,3}))'
       # Bloc signature : une ligne qui commence par un nom (au moins deux mots à majuscule) suivi
       # d'une fonction, après une virgule ("Marc Fernandes, Interne des Hôpitaux") ou sur la ligne
       # suivante ("Nath Maillet\nPraticien Hospitalier"). Sur la ligne suivante la fonction ne doit
@@ -136,6 +136,8 @@ DATE:
       - '(?i:\b(?:le|du|au|depuis|d[eè]s|vers|avant|apr[eè]s|jusqu[''’]au)[ \t]+)((?:0?[1-9]|[12]\d|3[01])/(?:0[1-9]|1[0-2]))\b'
       # JJ/MM en tête de ligne suivi de ":" (journal daté : "- 04/06 : CRP 80")
       - '(?m:^)[ \t\-*•]*((?:0?[1-9]|[12]\d|3[01])/(?:0[1-9]|1[0-2]))[ \t]*:'
+      # JJ-MM sans année, introduit par "le/du/au" : "du 01-09 au 09-09-25"
+      - '(?i:\b(?:le|du|au)[ \t]+)((?:0[1-9]|[12]\d|3[01])-(?:0[1-9]|1[0-2]))\b'
       # Année seule introduite par un mot de date : "en 2018", "depuis 2012", "fin 2023"
       - '(?i:\b(?:en|depuis|vers|courant|d[eé]but|fin|ann[eé]e|avant|apr[eè]s|jusqu[''’]en)[ \t]+)((?:19\d{2}|20[0-4]\d))\b'
       # Année en tête de ligne suivie de ":" ("- 2017 : accouchement")
@@ -163,7 +165,7 @@ LOCATION:
       # Numéro + bis/ter + type de voie + nom + code postal + ville
       - '(?i)\d{1,4}\s*,?\s*(?:bis|ter|quater)?\s*,?\s*(?:rue|avenue|av\.?|boulevard|bd\.?|all[eé]e|impasse|chemin|route|place|cours|passage|voie|quai|square|r[eé]sidence)\s+[a-zA-ZÀ-ÿ\-'' ]{1,60},?\s*\d{5}\s*,?\s*[A-ZÀ-ÿ][a-zA-ZÀ-ÿ\-'']{1,30}'
       # Numéro + bis/ter + type de voie + 1-4 mots
-      - '(?i)\d{1,4}\s*,?\s*(?:bis|ter|quater)?\s*,?\s*(?:rue|avenue|av\.?|boulevard|bd\.?|all[eé]e|impasse|chemin|route|place|cours|passage|voie|quai|square|r[eé]sidence)\s+[a-zA-ZÀ-ÿ''\-]+(?:\s+[a-zA-ZÀ-ÿ''\-]+){0,3}'
+      - '(?i)\b\d{1,4}\s*,?\s*(?:bis|ter|quater)?\s*,?\s*(?:rue|avenue|av\.?|boulevard|bd\.?|all[eé]e|impasse|chemin|route|place|cours|passage|voie|quai|square|r[eé]sidence|lotissement|cit[eé]|quartier|hameau|lieu-dit|faubourg|chauss[eé]e|sentier|esplanade|promenade|ruelle|venelle|villa|rond-point|parvis|clos)\s+[a-zA-ZÀ-ÿ''\-]+(?:\s+[a-zA-ZÀ-ÿ''\-]+){0,3}'
       # Champ "Adresse :" jusqu'au code postal, sur la même ligne ou la suivante
       # ("Adresse : 59 Fournirue, 76170 Touffreville" ; le code postal et la ville sont pris par ZIP_CODE)
       - '(?i:\badresse\b(?:[ \t]+\p{L}+){0,2}[ \t]*:[ \t]*)([^\n]{3,80}?)[ \t]*(?:,[ \t]*|\n[ \t]*)?\b(?:0[1-9]|[1-9]\d)\d{3}[ \t]+[A-ZÀ-Þ]'
@@ -182,8 +184,9 @@ LOCATION:
 ZIP_CODE:
   standard:
     patterns:
-      # Code postal + ville sur la même ligne (ville d'au moins 3 lettres : pas "10000 UI")
-      - '\b(?:0[1-9]|[1-9]\d)\d{3}[ \t]+[A-ZÀ-Þ][A-ZÀ-Þa-zà-ÿ\-]{2,}(?:[ \t]+[A-ZÀ-Þ][A-ZÀ-Þa-zà-ÿ\-]+){0,2}\b'
+      # Code postal + ville sur la même ligne (ville d'au moins 3 lettres : pas "10000 UI" ;
+      # article admis devant : "76600 Le Havre", "94240 L'Haÿ-les-Roses")
+      - '\b(?:0[1-9]|[1-9]\d)\d{3}[ \t]+(?:(?:L[eE][sS]?|L[aA])[ \t]+|L[''’])?[A-ZÀ-Þ][A-ZÀ-Þa-zà-ÿ\-''’]{2,}(?:[ \t]+[A-ZÀ-Þ][A-ZÀ-Þa-zà-ÿ\-''’]+){0,2}\b'
 
 SSN:
   standard:
