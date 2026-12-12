@@ -4,6 +4,7 @@
     uv run python bench/bench_all.py data.jsonl --tools unpii-standard,presidio --repeat 3
     uv run python bench/bench_all.py data.jsonl --detail          # plus one table per tool
     uv run python bench/bench_all.py data.jsonl --csv > all.csv
+    uv run python bench/bench_all.py data.jsonl -o report.json   # everything, in one file
 
 One row per configuration (``CONFIGS``):
 - ``unpii-standard``, ``unpii-paranoid``: unpii in both modes.
@@ -38,6 +39,15 @@ one environment. A tool that fails is reported as ``failed``, the others go on.
 With ``--installed`` the configurations run with the current Python instead,
 for a machine where ``bench/requirements.txt`` is installed (no uv needed).
 Everything runs locally.
+
+``-o FILE`` writes a JSON report beside what is printed: the full results of
+every tool (rows per label, each timed pass, versions of its packages, model,
+complete stderr when it failed), the machine (CPU, cores, RAM, GPU), the
+options of the run, the version and commit of unpii, and the size of the
+documents. The file is rewritten after each tool, so an interrupted run keeps
+what was measured. It holds counts only, no text of the documents, except
+what a failing tool may quote in its error message (``error``, ``batch_error``,
+``stderr``): read those before the file leaves the machine.
 """
 
 from __future__ import annotations
@@ -47,6 +57,7 @@ import csv
 import io
 import json
 import os
+import platform
 import statistics
 import subprocess
 import sys
@@ -62,6 +73,7 @@ BATCH_SIZE = 16
 # edsnlp, from the example of its inference page (a GPU of 24 GB or less: 1-2 CPU workers, batches < 32).
 EDS_BATCH_SIZE = 32
 EDS_CPU_WORKERS_PER_GPU = 4
+STDERR_KEPT = 20_000  # characters of the stderr of a failed tool kept in the report
 
 # name → packages added with ``uv run --with``.
 CONFIGS: dict[str, list[str]] = {
@@ -76,6 +88,18 @@ CONFIGS: dict[str, list[str]] = {
 
 FIELDS = ("tool", "device", "docs", "precision", "recall", "f1", "masked", "load_s",
           "batch", "docs_s_median", "docs_s_q1", "docs_s_q3", "error")
+
+
+# name → distributions whose version goes in the report (those installed).
+PACKAGES: dict[str, list[str]] = {
+    "unpii-standard": [],
+    "unpii-paranoid": [],
+    "presidio": ["presidio-analyzer", "spacy", "fr_core_news_lg", "en_core_web_lg"],
+    "eds-rules": ["edsnlp", "eds-pseudo", "spacy", "torch"],
+    "eds-hybrid": ["edsnlp", "eds-pseudo", "spacy", "transformers", "torch"],
+    "openmed-large": ["openmed", "transformers", "torch"],
+    "openai": ["transformers", "torch"],
+}
 
 
 # ── Tools ────────────────────────────────────────────────────────────────────
@@ -129,6 +153,7 @@ def build_presidio(args) -> dict:
         "batch": batch,
         "how": f"BatchAnalyzerEngine, n_process={args.workers}, batch_size={args.batch_size}",
         "device": "cpu",
+        "model": SPACY_MODELS[lang],
     }
 
 
@@ -171,7 +196,7 @@ def build_eds(engine: str, args) -> dict:
         return [to_spans(text, found) for text, found in zip(texts, ents)]
 
     return {"detect": detect, "batch": batch, "how": f"{how}, batch_size={batch_size}",
-            "device": "cuda" if cuda else "cpu"}
+            "device": "cuda" if cuda else "cpu", "model": None if engine == "rules" else MODEL}
 
 
 def build_openmed(args) -> dict:
@@ -204,7 +229,8 @@ def build_openmed(args) -> dict:
         return out
 
     return {"detect": detect, "batch": batch, "refused": refused,
-            "how": f"BatchProcessor(extract_pii), batch_size={args.batch_size}", "device": device}
+            "how": f"BatchProcessor(extract_pii), batch_size={args.batch_size}", "device": device,
+            "model": OPENMED_MODEL}
 
 
 def build_openai(args) -> dict:
@@ -214,7 +240,7 @@ def build_openai(args) -> dict:
     import torch
 
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
-    return {"detect": load(MODEL, device), "device": device}  # no batch API: its decoding is per document
+    return {"detect": load(MODEL, device), "device": device, "model": MODEL}  # no batch API: its decoding is per document
 
 
 BUILDERS = {
@@ -240,6 +266,30 @@ def timed(fn, repeat: int, n_docs: int) -> list[float]:
     return rates
 
 
+def versions(packages: list[str]) -> dict[str, str]:
+    """Version of each of ``packages`` that is installed."""
+    from importlib import metadata
+
+    found = {}
+    for package in packages:
+        try:
+            found[package] = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            pass
+    return found
+
+
+def torch_gpu(device: str) -> str | None:
+    """Name of the GPU that torch used, when the tool ran on one."""
+    torch = sys.modules.get("torch")
+    if torch is None or not str(device).startswith("cuda"):
+        return None
+    try:
+        return torch.cuda.get_device_name(torch.cuda.current_device())
+    except Exception:
+        return None
+
+
 def run_worker(args) -> None:
     import unpii
     from unpii.bench import _documents, score
@@ -255,7 +305,9 @@ def run_worker(args) -> None:
     load_s = time.perf_counter() - start
 
     detect = tool["detect"]
+    start = time.perf_counter()
     preds = [detect(text) for text in texts]  # warm-up, and the detections that are scored
+    first_pass_s = time.perf_counter() - start
     found = iter(preds)
     rows = score(docs, lambda text: next(found), unpii.groups(args.lang))
 
@@ -263,6 +315,10 @@ def run_worker(args) -> None:
     result = {
         "refused": refused, "tool": args.worker, "device": tool["device"], "docs": len(texts), "rows": rows, "load_s": load_s,
         "rates": None, "batch": False, "how": tool.get("how"), "batch_differs": None, "batch_error": None,
+        # For the report (-o): the scored pass, one document at a time and not warmed up.
+        "first_pass_s": first_pass_s, "model": tool.get("model"),
+        "python": platform.python_version(), "versions": versions(["unpii", *PACKAGES[args.worker]]),
+        "torch_gpu": torch_gpu(tool["device"]),
     }
 
     # One speed measure: the batch API when the tool has one, else one document at a time.
@@ -329,8 +385,89 @@ def launch(name: str, args) -> dict:
             raise SystemExit("uv is not installed: https://docs.astral.sh/uv/") from None
         if proc.returncode != 0 or not out.exists():
             lines = [line for line in proc.stderr.strip().splitlines() if line.strip()]
-            return {"tool": name, "error": lines[-1] if lines else f"exit code {proc.returncode}"}
+            return {"tool": name, "error": lines[-1] if lines else f"exit code {proc.returncode}",
+                    "stderr": proc.stderr[-STDERR_KEPT:]}
         return json.loads(out.read_text(encoding="utf-8"))
+
+
+# ── Report (-o) ──────────────────────────────────────────────────────────────
+
+def machine_info() -> dict:
+    """CPU, cores, memory and GPUs of this machine. No host name."""
+    info = {"platform": platform.platform(), "machine": platform.machine(), "cpu": platform.processor() or None,
+            "cores": os.cpu_count(), "ram_gb": None, "gpus": []}
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("model name"):
+                info["cpu"] = line.split(":", 1)[1].strip()
+                break
+    except OSError:
+        pass
+    try:
+        info["ram_gb"] = round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1)
+    except (AttributeError, OSError, ValueError):
+        pass
+    try:
+        proc = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
+                              capture_output=True, text=True, timeout=30)
+        if proc.returncode == 0:
+            info["gpus"] = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return info
+
+
+def unpii_info() -> dict:
+    """Version of unpii, and the commit of this checkout when it is one."""
+    import unpii
+
+    info = {"version": versions(["unpii"]).get("unpii"), "languages": unpii.languages(), "commit": None, "dirty": None}
+    root = Path(__file__).resolve().parent.parent
+    try:
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, timeout=30)
+        if head.returncode == 0:
+            info["commit"] = head.stdout.strip()
+            status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=root,
+                                    capture_output=True, text=True, timeout=30)
+            info["dirty"] = bool(status.stdout.strip()) if status.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return info
+
+
+def _spread(values: list[int]) -> dict:
+    q1, median, q3 = statistics.quantiles(values, n=4, method="inclusive") if len(values) > 1 else [values[0]] * 3
+    return {"total": sum(values), "mean": statistics.fmean(values), "min": min(values), "q1": q1,
+            "median": median, "q3": q3, "max": max(values)}
+
+
+def dataset_info(args) -> dict:
+    """Size of the documents that are benchmarked: counts only, no text."""
+    from unpii.bench import _documents
+
+    docs = list(_documents(args.file))[: args.limit]
+    info = {"file": Path(args.file).name, "docs": len(docs)}
+    if docs:
+        labels: dict[str, int] = {}
+        for _, gold in docs:
+            for _, _, label in gold:
+                labels[label] = labels.get(label, 0) + 1
+        info.update(
+            chars=_spread([len(text) for text, _ in docs]),
+            words=_spread([len(text.split()) for text, _ in docs]),
+            utf8_bytes=sum(len(text.encode("utf-8")) for text, _ in docs),
+            spans=_spread([len(gold) for _, gold in docs]),
+            spans_per_label=dict(sorted(labels.items())),
+        )
+    return info
+
+
+def write_report(path: str, report: dict) -> None:
+    """Write the report whole, through a temporary file: never a half-written one."""
+    target = Path(path)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, target)
 
 
 def flatten(result: dict) -> dict:
@@ -430,6 +567,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--installed", action="store_true",
                         help="run the tools with the current Python, where bench/requirements.txt "
                              "is installed, instead of one uv environment per tool")
+    parser.add_argument("-o", "--output", metavar="FILE",
+                        help="also write a JSON report: full results, machine, versions, options, size of the "
+                             "documents (rewritten after each tool)")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true", help="print the full results as JSON instead of a table")
     output.add_argument("--csv", action="store_true", help="print the comparison as CSV instead of a table")
@@ -455,12 +595,39 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"{args.file}: no such file")
 
     results = []
+    report = None
+    if args.output:
+        report = {
+            "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "finished": None,
+            "options": {"tools": names, "repeat": args.repeat, "lang": args.lang, "limit": args.limit,
+                        "device": args.device, "installed": args.installed,
+                        "workers": None if args.auto_workers else args.workers,
+                        "batch_size": None if args.auto_batch_size else args.batch_size,
+                        "default_workers": args.workers, "default_batch_size": args.batch_size,
+                        "eds_batch_size": EDS_BATCH_SIZE, "eds_cpu_workers_per_gpu": EDS_CPU_WORKERS_PER_GPU,
+                        "openmed_threshold": OPENMED_THRESHOLD},
+            "unpii": unpii_info(),
+            "machine": machine_info(),
+            "dataset": dataset_info(args),
+            "summary": [],
+            "results": results,
+        }
+        write_report(args.output, report)  # fails now, not after hours, when the path is wrong
     for n, name in enumerate(names, 1):
         print(f"[{n}/{len(names)}] {name}...", end="", file=sys.stderr, flush=True)
         start = time.perf_counter()
         result = launch(name, args)
-        print(f" {'failed' if result.get('error') else 'done'} in {time.perf_counter() - start:.0f} s", file=sys.stderr)
+        result["elapsed_s"] = time.perf_counter() - start
+        print(f" {'failed' if result.get('error') else 'done'} in {result['elapsed_s']:.0f} s", file=sys.stderr)
         results.append(result)
+        if report:
+            report["summary"] = [flatten(r) for r in results]
+            write_report(args.output, report)
+    if report:
+        report["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        write_report(args.output, report)
+        print(f"report: {args.output}", file=sys.stderr)
 
     rows = [flatten(result) for result in results]
     if args.json:
