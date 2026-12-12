@@ -226,6 +226,15 @@ uv run python bench/bench_all.py parhaf.jsonl --tools unpii-standard,presidio --
 uv run python bench/bench_all.py parhaf.jsonl --detail          # plus the table per label of each tool
 ```
 
+Without uv, `bench/requirements.txt` installs every tool in one environment
+(Python >= 3.11.5) and `--installed` runs them with the current Python:
+
+```bash
+pip install -r bench/requirements.txt
+pip install .                                   # unpii, built from the checkout (needs Rust)
+python bench/bench_all.py data.jsonl --installed
+```
+
 ## What gets masked
 
 The French rules (`lang="fr"`):

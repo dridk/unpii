@@ -1,0 +1,26 @@
+# Every tool compared by bench/bench_all.py, in one environment (Python >= 3.11.5,
+# asked by openmed). Keep in step with CONFIGS in bench_all.py.
+#
+#     python -m venv .venv && . .venv/bin/activate
+#     pip install -r bench/requirements.txt
+#     pip install .              # unpii itself, built from this checkout (needs Rust)
+#     python bench/bench_all.py data.jsonl --installed
+#
+# The models are downloaded from the Hugging Face Hub at the first run
+# (eds-pseudo, OpenMed, openai/privacy-filter): on a server without network,
+# copy ~/.cache/huggingface from a machine that ran the bench and set HF_HUB_OFFLINE=1.
+
+# presidio
+presidio-analyzer
+fr_core_news_lg @ https://github.com/explosion/spacy-models/releases/download/fr_core_news_lg-3.8.0/fr_core_news_lg-3.8.0-py3-none-any.whl
+
+# eds-rules, eds-hybrid
+edsnlp
+eds-pseudo
+
+# openmed-large
+openmed[hf]
+
+# openai (openai/privacy-filter), and the models above
+transformers>=5.6
+torch

@@ -35,6 +35,8 @@ one (``device`` column), ``--device cpu`` forces the CPU.
 Each configuration runs in its own ``uv run --with ...`` process: the tools
 are not dependencies of unpii, and their own dependencies do not all fit in
 one environment. A tool that fails is reported as ``failed``, the others go on.
+With ``--installed`` the configurations run with the current Python instead,
+for a machine where ``bench/requirements.txt`` is installed (no uv needed).
 Everything runs locally.
 """
 
@@ -293,14 +295,22 @@ def summary(rates: list[float] | None) -> tuple[float, float, float] | None:
 
 
 def launch(name: str, args) -> dict:
-    """Run one configuration in its own ``uv run`` process and return its result."""
+    """Run one configuration in its own process and return its result.
+
+    The process is ``uv run --with`` the packages of the configuration, or the
+    current Python with ``--installed``.
+    """
     root = Path(__file__).resolve().parent.parent
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "result.json"
-        cmd = ["uv", "run"]
-        for package in CONFIGS[name]:
-            cmd += ["--with", package]
-        cmd += ["python", str(Path(__file__).resolve()), str(Path(args.file).resolve()),
+        if args.installed:
+            cmd = [sys.executable]
+        else:
+            cmd = ["uv", "run"]
+            for package in CONFIGS[name]:
+                cmd += ["--with", package]
+            cmd += ["python"]
+        cmd += [str(Path(__file__).resolve()), str(Path(args.file).resolve()),
                 "--worker", name, "--result", str(out), "--repeat", str(args.repeat),
                 "--lang", args.lang]
         if not args.auto_workers:
@@ -423,6 +433,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--lang", default="fr", help="language (default: fr)")
     parser.add_argument("--limit", type=int, default=None, help="only the first N documents")
     parser.add_argument("--detail", action="store_true", help="also print the table per label of each tool")
+    parser.add_argument("--installed", action="store_true",
+                        help="run the tools with the current Python, where bench/requirements.txt "
+                             "is installed, instead of one uv environment per tool")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true", help="print the full results as JSON instead of a table")
     output.add_argument("--csv", action="store_true", help="print the comparison as CSV instead of a table")
