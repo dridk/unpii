@@ -803,3 +803,50 @@ class TestAddressBeforeZipCode:
     ])
     def test_not_an_address(self, text):
         assert unpii.mask(text) == text
+
+
+class TestTitleVariants:
+    @pytest.mark.parametrize("text,expected", [
+        ("M Schutz", "M <PERSON>"),
+        ("Vu M Schutz ce jour", "Vu M <PERSON> ce jour"),
+        ("Mle Boby", "Mle <PERSON>"),
+        ("Mle. Boby", "Mle. <PERSON>"),
+        ("Mme le Cornu", "Mme <PERSON>"),
+        ("Mme Le Cornu", "Mme <PERSON>"),
+        ("Mr le CATANBA GUIERMO", "Mr <PERSON>"),
+        ("M. le Goff", "M. <PERSON>"),
+        ("Mme de la Tour", "Mme <PERSON>"),
+        ("Mme l'Hostis", "Mme <PERSON>"),
+        ("Mme van der Zzyx", "Mme <PERSON>"),
+    ])
+    def test_masked(self, text, expected):
+        assert unpii.mask(text) == expected
+
+    def test_melle(self):
+        assert "Boby" not in unpii.mask("Melle Boby")
+
+    @pytest.mark.parametrize("text", [
+        "Sexe : M Poids : 70 kg",
+        "M. le chef de service",
+        "Mme la patiente",
+        "IgG, A, M normales",
+    ])
+    def test_not_a_name(self, text):
+        assert unpii.mask(text) == text
+
+
+class TestParanoidInitialAndUppercaseName:
+    @pytest.mark.parametrize("text,expected", [
+        ("S. SCHUTZ", "<PERSON>"),
+        ("B CABON", "<PERSON>"),
+        ("Vu par S. SCHUTZ et B CABON", "Vu par <PERSON> et <PERSON>"),
+        ("SCHUTZ S.", "<PERSON>"),
+        ("CABON B", "<PERSON>"),
+        ("Vu par SCHUTZ S. et CABON B ce jour", "Vu par <PERSON> et <PERSON> ce jour"),
+    ])
+    def test_masked_in_paranoid(self, text, expected):
+        assert unpii.mask(text, mode="paranoid") == expected
+
+    @pytest.mark.parametrize("text", ["S. SCHUTZ", "B CABON", "SCHUTZ S.", "CABON B", "E. COLI", "HEPATITE B ANTIGENE"])
+    def test_untouched_in_standard(self, text):
+        assert unpii.mask(text) == text
