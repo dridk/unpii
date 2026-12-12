@@ -1,5 +1,6 @@
-# Every tool compared by bench/bench_all.py, in one environment (Python >= 3.11.5,
-# asked by openmed). Keep in step with CONFIGS in bench_all.py.
+# Every tool compared by bench/bench_all.py, plus what the convert_*.py scripts
+# need, in one environment (Python >= 3.11.5, asked by openmed). Keep in step
+# with CONFIGS in bench_all.py.
 #
 #     python -m venv .venv && . .venv/bin/activate
 #     pip install -r bench/requirements.txt
@@ -9,6 +10,9 @@
 # The models are downloaded from the Hugging Face Hub at the first run
 # (eds-pseudo, OpenMed, openai/privacy-filter): on a server without network,
 # copy ~/.cache/huggingface from a machine that ran the bench and set HF_HUB_OFFLINE=1.
+
+# convert_ai4privacy.py, convert_clinical_deid.py, convert_parhaf.py
+datasets
 
 # presidio
 presidio-analyzer
