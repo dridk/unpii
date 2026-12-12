@@ -667,3 +667,139 @@ class TestNameTakesNextWord:
     def test_other_group_keeps_its_span(self):
         text = "originaire du Sierra Leone, arrivé en 2024"
         assert [s.category for s in unpii.find_spans(text) if text[s.start:s.end] == "Sierra Leone"] == ["LOCATION"]
+
+
+class TestLabelledIdentifier:
+    @pytest.mark.parametrize("text,expected", [
+        ("IPP : 47199736 / IEP : 249572", "IPP : <NUMBER> / IEP : <NUMBER>"),
+        ("IPP 47199736", "IPP <NUMBER>"),
+        ("NIP: 4512", "NIP: <NUMBER>"),
+        ("RPPS : 10003456789", "RPPS : <NUMBER>"),
+        ("N° de séjour : 929674662", "N° de séjour : <NUMBER>"),
+        ("N° dossier : 438188636", "N° dossier : <NUMBER>"),
+        ("Numéro de dossier 438188636", "Numéro de dossier <NUMBER>"),
+        ("Séjour n° : 475123456", "Séjour n° : <NUMBER>"),
+        ("Dossier : 115278688 | Venue : 20451234", "Dossier : <NUMBER> | Venue : <NUMBER>"),
+        ("N° de venue (IEP) : 123456789", "N° de venue (IEP) : <NUMBER>"),
+    ])
+    def test_masked(self, text, expected):
+        assert unpii.mask(text) == expected
+        assert unpii.mask(text, mode="paranoid") == expected
+
+    @pytest.mark.parametrize("text", [
+        "Dossier 1234567 à revoir",
+        "Séjour de 12345 minutes",
+        "Dossier : 12",
+        "nip 4512",
+        "CRP : 12345",
+    ])
+    def test_not_an_identifier(self, text):
+        assert unpii.mask(text) == text
+
+
+class TestLabelledPerson:
+    @pytest.mark.parametrize("text,expected", [
+        ("Patient : Noël Zzyx, sexe masculin", "Patient : <PERSON>, sexe masculin"),
+        ("Patiente : ZZYX Qwert", "Patiente : <PERSON>"),
+        ("Concerne : Bob de Zzyx, né en 2013", "Concerne : <PERSON>, né en <DATE>"),
+        ("Personne de confiance : Zzyx Qwert (fille)", "Personne de confiance : <PERSON> (fille)"),
+        ("Personne à prévenir : Zzyx Qwert", "Personne à prévenir : <PERSON>"),
+        ("Médecin traitant : Zzyx Qwert", "Médecin traitant : <PERSON>"),
+        ("Signataire : Zzyx Qwert.", "Signataire : <PERSON>."),
+        ("Dicté par Zzyx Qwert", "Dicté par <PERSON>"),
+        ("Validé par : Zzyx Qwert", "Validé par : <PERSON>"),
+        ("Signé électroniquement par ZZYX Qwert le 12/03/2024", "Signé électroniquement par <PERSON> le <DATE>"),
+    ])
+    def test_masked(self, text, expected):
+        assert unpii.mask(text) == expected
+
+    @pytest.mark.parametrize("text,expected", [
+        # A title keeps its own rule: the title itself is not masked.
+        ("Signataire : Dr Zzyx Qwert.", "Signataire : Dr <PERSON>."),
+        ("Chef de service : Pr Zzyx", "Chef de service : Pr <PERSON>"),
+        ("Validé par le Dr Zzyx Qwert", "Validé par le Dr <PERSON>"),
+    ])
+    def test_title_is_kept(self, text, expected):
+        assert unpii.mask(text) == expected
+
+    @pytest.mark.parametrize("text", [
+        "Patient : Autonome",
+        "Patient : Oui",
+        "Patiente : vit seule",
+        "Médecin traitant : Non déclaré",
+        "Patient : Zzyx\nQwert",
+        "validé par l'évaluation oncogériatrique",
+        "signalé par le patient",
+    ])
+    def test_no_name(self, text):
+        assert unpii.mask(text) == text
+
+
+class TestSignatureBlock:
+    @pytest.mark.parametrize("text,expected", [
+        ("Zzyx Qwert, Interne des Hôpitaux", "<PERSON>, Interne des Hôpitaux"),
+        ("\nZzyx Qwert\nInterne des Hôpitaux", "\n<PERSON>\nInterne des Hôpitaux"),
+        ("  Zzyx QWERT\n  Praticien Hospitalier", "  <PERSON>\n  Praticien Hospitalier"),
+        ("Bob de Zzyx, Chef de clinique", "<PERSON>, Chef de clinique"),
+        ("Zzyx Qwert, Médecin traitant\n", "<PERSON>, Médecin traitant\n"),
+        ("Zzyx Qwert\nDocteur junior", "<PERSON>\nDocteur junior"),
+        ("Zzyx Qwert, PH", "<PERSON>, PH"),
+    ])
+    def test_masked(self, text, expected):
+        assert unpii.mask(text) == expected
+
+    @pytest.mark.parametrize("text", [
+        "Compte Rendu\nMédecin traitant : non déclaré",
+        "Zzyx, Interne des Hôpitaux",
+        "Médecine Interne\nInterne : oui",
+        "Service Qwert\n\nInterne des Hôpitaux",
+        "Zzyx Qwert, Internet",
+        "Zzyx Qwert, PHARMACIE",
+    ])
+    def test_not_a_signature(self, text):
+        assert unpii.mask(text) == text
+
+
+class TestLabelledPhone:
+    @pytest.mark.parametrize("text,expected", [
+        ("Tél : 00 10 60 12 84", "Tél : <PHONE>"),
+        ("tél : 00.37.62.86.96", "tél : <PHONE>"),
+        ("Tél. : 0010601284", "Tél. : <PHONE>"),
+        ("Téléphone : 00 15 08 04 45\nIPP", "Téléphone : <PHONE>\nIPP"),
+        ("Tél portable : 99 15 08 04 45", "Tél portable : <PHONE>"),
+        ("Fax 00-15-08-04-45", "Fax <PHONE>"),
+        ("Portable : 00 15 08 04 45", "Portable : <PHONE>"),
+    ])
+    def test_masked(self, text, expected):
+        assert unpii.mask(text) == expected
+
+    @pytest.mark.parametrize("text", [
+        "Tél : 12 34",
+        "Téléconsultation : 00 10 60 12 84",
+        "Portable de 10 20 30 40 50 mg",
+    ])
+    def test_not_a_phone(self, text):
+        assert unpii.mask(text) == text
+
+
+class TestAddressBeforeZipCode:
+    @pytest.mark.parametrize("text,expected", [
+        ("Adresse : 59 Fournirue, 76170 Touffreville", "Adresse : <LOCATION>, <ZIP_CODE>"),
+        ("Adresse : Lieu-dit Kerzzyx, 29470 Plouzzyx", "Adresse : <LOCATION>, <ZIP_CODE>"),
+        ("Adresse : 4 lotissement les Zzyx\n36120 Qwert", "Adresse : <LOCATION>\n<ZIP_CODE>"),
+        ("Adresse postale : Kerzzyx 29470 Plouzzyx", "Adresse postale : <LOCATION> <ZIP_CODE>"),
+        ("83 petite rue Zzyx\n57950 Qwert", "<LOCATION>\n<ZIP_CODE>"),
+        ("Médecin traitant, 41 rte de Zzyx, 75011 Qwert", "Médecin traitant, <LOCATION>, <ZIP_CODE>"),
+        ("11 bis montée du Zzyx\n54320 Qwert", "<LOCATION>\n<ZIP_CODE>"),
+    ])
+    def test_masked(self, text, expected):
+        assert unpii.mask(text) == expected
+
+    @pytest.mark.parametrize("text", [
+        "Adresse : inconnue",
+        "Adressé par son médecin, 29200 patients",
+        "Créatinine 83 umol\n12000 plaquettes",
+        "pendant 3 jours, 15000 UI",
+    ])
+    def test_not_an_address(self, text):
+        assert unpii.mask(text) == text

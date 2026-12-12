@@ -242,17 +242,17 @@ The French rules (`lang="fr"`):
 
 | Category | Standard | Added by `paranoid` |
 |----------|----------|---------------------|
-| `PERSON` | Title + name, known first and last names written with a capital letter | UPPERCASE / Titlecase patterns, initials, known names in lowercase, capitalized words after a known name, any word after a title whatever its case |
-| `PHONE` | French phone numbers | International numbers |
+| `PERSON` | Title + name, labelled fields (*Nom :*, *Patient :*, *Personne de confiance :*, *Dicté par*), signature blocks (*Marc Zzyx, Interne des Hôpitaux*), known first and last names written with a capital letter | UPPERCASE / Titlecase patterns, initials, known names in lowercase, capitalized words after a known name, any word after a title whatever its case |
+| `PHONE` | French phone numbers, any 10-digit number after *Tél :* / *Fax :* / *Portable :* | International numbers |
 | `EMAIL` | Valid emails | Anything with `@` |
 | `DATE` | DD/MM/YYYY, literal months, ISO, MM/YYYY; DD/MM, year or month alone after a date word (*le 18/07*, *en 2018*) | DD/MM and year alone, without context |
 | `BIRTH_DATE` | *né(e) le* + date, *date de naissance* + date | |
-| `LOCATION` | Street number + type + name, known cities, regions and countries written with a capital letter | Street type + name, without number, known places in lowercase |
+| `LOCATION` | Street number + type + name, *Adresse :* field or number + words right before a zip code, known cities, regions and countries written with a capital letter | Street type + name, without number, known places in lowercase |
 | `ZIP_CODE` | 5 digits + city name | |
 | `SSN` | French social security number (NIR) | |
 | `IBAN` | French IBAN | |
 | `URL` | | http(s) URLs |
-| `NUMBER` | | 5+ consecutive digits |
+| `NUMBER` | Labelled identifiers (*IPP : 47199736*, *N° de séjour : …*, *Dossier : …*, RPPS, FINESS) | 5+ consecutive digits |
 | `PII` | Your own words, passed with `extra=` | |
 
 Each match is replaced by `<CATEGORY>`, or by `*****` with `style="stars"`.
