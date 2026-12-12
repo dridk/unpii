@@ -111,8 +111,10 @@ DATE:
       - '(?i:\b(?:en|depuis|vers|courant|d[eé]but|fin|ann[eé]e|avant|apr[eè]s|jusqu[''’]en)[ \t]+)((?:19\d{2}|20[0-4]\d))\b'
       # Année en tête de ligne suivie de ":" ("- 2017 : accouchement")
       - '(?m:^)[ \t\-*•]*((?:19\d{2}|20[0-4]\d))[ \t]*:'
-      # Premier jour d'une période : "du 20 au 27/07", "du 1er au 5 mars"
-      - '(?i:\bdu[ \t]+)((?:0?[1-9]|[12]\d|3[01]))(?:er)?[ \t]+au[ \t]+(?:0?[1-9]|[12]\d|3[01])(?:/(?:0[1-9]|1[0-2])\b|[ \t]+(?i:(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre))\b)'
+      # Période dont le début n'est qu'un jour, masquée d'un seul tenant : "du 20 au
+      # 27/07", "du 1er au 5 mars 2025". Avec deux dates complètes ("du 10/05 au
+      # 13/05/2021") chaque date reste un span.
+      - '(?i:\bdu[ \t]+)((?i:(?:0?[1-9]|[12]\d|3[01])(?:er)?[ \t]+au[ \t]+(?:0?[1-9]|[12]\d|3[01])(?:er)?(?:/(?:(?:0[1-9]|1[0-2])(?:/(?:19|20)?\d{2})?|[1-9]/(?:19|20)?\d{2})|[ \t]+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:[ \t]+(?:19|20)\d{2})?)))\b'
       # Année seule entre parenthèses : "(2010)", "(2021, 2023)"
       - '\([ \t]*((?:19\d{2}|20[0-4]\d))[ \t]*[),;:]'
       # Mois seul introduit par un mot de date : "en octobre", "début août"

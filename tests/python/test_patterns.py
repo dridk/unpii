@@ -509,7 +509,11 @@ class TestShortDates:
     @pytest.mark.parametrize("text,expected", [
         ("revu le 18/07 en consultation", ["18/07"]),
         ("traité du 10/11 au 15/11", ["10/11", "15/11"]),
-        ("traité du 20 au 27/07", ["20", "27/07"]),
+        ("traité du 20 au 27/07", ["20 au 27/07"]),
+        ("hospitalisé du 1er au 23 juillet 2025.", ["1er au 23 juillet 2025"]),
+        ("du 10 au 18/06/2025 pour", ["10 au 18/06/2025"]),
+        ("du 10/05 au 13/05/2021", ["10/05", "13/05/2021"]),
+        ("du 3 au 5 ème jour", []),
         ("- 04/06 : CRP 80", ["04/06"]),
         ("opéré en 2018", ["2018"]),
         ("suivi depuis 2012, revu fin 2023", ["2012", "2023"]),
