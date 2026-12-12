@@ -96,7 +96,7 @@ impl KeywordSet {
             // Paranoid: a known name takes the capitalized words that follow it
             // ("Yolann Metivier", "Roger B.").
             let end = if paranoid && cat == PiiCategory::Person {
-                extend_right_over_names(text, end)
+                extend_right_over_names(text, end, 2)
             } else {
                 end
             };
@@ -202,10 +202,10 @@ fn is_name_char(c: char) -> bool {
     c.is_alphabetic() || c == '-' || c == '\'' || c == '’'
 }
 
-/// Extend `end` over up to two following capitalized words or initials,
+/// Extend `end` over up to `max_words` following capitalized words or initials,
 /// separated by spaces on the same line: "Yolann| Metivier", "Roger| B.".
-fn extend_right_over_names(text: &str, mut end: usize) -> usize {
-    for _ in 0..2 {
+pub(crate) fn extend_right_over_names(text: &str, mut end: usize, max_words: usize) -> usize {
+    for _ in 0..max_words {
         let rest = &text[end..];
         let blanks = rest.len() - rest.trim_start_matches([' ', '\t']).len();
         if blanks == 0 {
@@ -390,6 +390,7 @@ mod tests {
             assert_eq!(spans.len(), 1, "{text}");
             assert_eq!(&text[spans[0].start..spans[0].end], expected);
         }
+        // In standard the keyword match is the word alone: the engine extends it.
         let text = "vu Roger Zzyx ce jour";
         let spans = ks.find_spans(text, false);
         assert_eq!(&text[spans[0].start..spans[0].end], "Roger");

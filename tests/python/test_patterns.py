@@ -585,3 +585,27 @@ class TestParanoidNames:
         text = "Le patient M. Roger Zzyx, 65 ans"
         covered = [text[s.start:s.end] for s in unpii.find_spans(text, mode="paranoid")]
         assert any("Roger Zzyx" in c for c in covered)
+
+
+class TestNameTakesNextWord:
+    """Standard: a known name takes the capitalized words that follow it."""
+
+    @pytest.mark.parametrize("text,expected", [
+        ("Interne : Adrien Zzyx", "Adrien Zzyx"),
+        ("Patient : Bernard Zzyx, sexe masculin", "Bernard Zzyx"),
+        ("Enfant : Sabine De Zzyx, née en mars", "Sabine De Zzyx"),
+        ("vu par Adrien ce jour", "Adrien"),
+        ("vu par Adrien. Bilan normal", "Adrien"),
+        ("Interne : Adrien\nZzyx", "Adrien"),
+    ])
+    def test_extends_on_the_same_line(self, text, expected):
+        found = [text[s.start:s.end] for s in unpii.find_spans(text) if s.category == "PERSON"]
+        assert found == [expected]
+
+    def test_whitelisted_word_is_not_taken(self):
+        text = "vu par Adrien Parkinson ce jour"
+        assert unpii.mask(text) == "vu par <PERSON> Parkinson ce jour"
+
+    def test_other_group_keeps_its_span(self):
+        text = "originaire du Sierra Leone, arrivé en 2024"
+        assert [s.category for s in unpii.find_spans(text) if text[s.start:s.end] == "Sierra Leone"] == ["LOCATION"]

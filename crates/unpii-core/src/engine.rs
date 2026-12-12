@@ -1,10 +1,16 @@
 use crate::category::PiiCategory;
-use crate::keywords::{lowercase_same_offsets, parse_keyword_file, KeywordSet, WhitelistSet};
+use crate::keywords::{
+    extend_right_over_names, lowercase_same_offsets, parse_keyword_file, KeywordSet, WhitelistSet,
+};
 use crate::masker::{apply_mask, MaskMode};
 use crate::rules::{ParsedRules, RuleSet};
 use crate::span::{resolve_overlaps, Span};
 use std::collections::HashSet;
 use std::sync::OnceLock;
+
+/// Capitalized words that a known name takes after it in standard mode
+/// (two: "Sabine De Sousa").
+const STANDARD_NAME_WORDS: usize = 2;
 
 // Embedded default language: French
 /// One language embedded in the binary: its rules, keyword files and the
@@ -200,13 +206,42 @@ impl Engine {
 
         // 4. Whitelist: remove spans that overlap with protected words
         // (keyword lists, extra words and paranoid patterns)
-        if let Some(ref ws) = self.whitelist {
-            let protected = ws.find_protected_spans(text);
-            spans.retain(|span| {
-                !protected
-                    .iter()
-                    .any(|(ws, we)| span.start < *we && span.end > *ws)
-            });
+        let protected = match self.whitelist {
+            Some(ref ws) => ws.find_protected_spans(text),
+            None => Vec::new(),
+        };
+        let is_protected =
+            |start: usize, end: usize| protected.iter().any(|(ws, we)| start < *we && end > *ws);
+        spans.retain(|span| !is_protected(span.start, span.end));
+
+        // Standard: a known name takes the capitalized words that follow it
+        // ("Interne : Adrien Leclerc"), unless the whitelist protects them or
+        // the name is part of a detection of another group ("Sierra Leone" is
+        // a country, not the first name Sierra and a surname).
+        // Paranoid already did it on the keyword match.
+        if !opts.paranoid {
+            let others: Vec<(usize, usize)> = spans
+                .iter()
+                .chain(&explicit)
+                .filter(|s| s.category != PiiCategory::Person)
+                .map(|s| (s.start, s.end))
+                .collect();
+            for span in spans.iter_mut().filter(|s| s.category == PiiCategory::Person) {
+                // The name itself belongs to a longer detection of another group.
+                let len = span.end - span.start;
+                if others.iter().any(|(s, e)| span.start < *e && span.end > *s && e - s > len) {
+                    continue;
+                }
+                // Fewer words when the last one is a field label ("PRENOM : Zoé Sexe : F").
+                let end = (1..=STANDARD_NAME_WORDS)
+                    .rev()
+                    .map(|words| extend_right_over_names(text, span.end, words))
+                    .find(|end| !text[*end..].trim_start_matches([' ', '\t']).starts_with(':'))
+                    .unwrap_or(span.end);
+                if end > span.end && !is_protected(span.end, end) {
+                    span.end = end;
+                }
+            }
         }
 
         spans.extend(explicit);
