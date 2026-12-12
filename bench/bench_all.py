@@ -21,7 +21,11 @@ times after a warm-up pass: median and quartiles. Two measures:
 - ``seq``: one document at a time, in one process.
 - ``par``: the batch API that the tool ships (see ``par`` below the table):
   ``mask_batch`` for unpii, ``n_process`` for Presidio, the multiprocessing
-  backend of edsnlp, ``BatchProcessor`` for OpenMed. The start of the worker
+  backend of edsnlp, ``BatchProcessor`` for OpenMed. edsnlp is sized as its
+  documentation asks (https://aphp.github.io/eds-pseudo/main/inference/):
+  batches of ``EDS_BATCH_SIZE``, ``EDS_CPU_WORKERS_PER_GPU`` CPU workers
+  beside the GPU worker, and never more processes than cores minus one;
+  ``--workers`` and ``--batch-size`` override it. The start of the worker
   processes is part of every pass, as it is in real use. A tool without a
   batch API (openai/privacy-filter with its constrained decoding) has no
   ``par`` measure: none is written here for it.
@@ -52,6 +56,10 @@ SPACY_FR = ("fr_core_news_lg @ https://github.com/explosion/spacy-models/release
             "fr_core_news_lg-3.8.0/fr_core_news_lg-3.8.0-py3-none-any.whl")
 OPENMED_MODEL = "OpenMed/OpenMed-PII-French-SuperClinical-Large-434M-v1"
 OPENMED_THRESHOLD = 0.5
+BATCH_SIZE = 16
+# edsnlp, from the example of its inference page (a GPU of 24 GB or less: 1-2 CPU workers, batches < 32).
+EDS_BATCH_SIZE = 32
+EDS_CPU_WORKERS_PER_GPU = 4
 
 # name → packages added with ``uv run --with``.
 CONFIGS: dict[str, list[str]] = {
@@ -143,9 +151,16 @@ def build_eds(engine: str, args) -> dict:
     def detect(text):
         return to_spans(text, eds_ents(nlp(text)))
 
-    processing = {"backend": "multiprocessing", "num_cpu_workers": args.workers, "batch_size": args.batch_size,
+    # Sized as the edsnlp documentation asks: the CPU workers and the GPU worker stay under the
+    # number of cores, and a GPU is fed by a few CPU workers only. An explicit option wins.
+    cores = os.cpu_count() or 1
+    batch_size = EDS_BATCH_SIZE if args.auto_batch_size else args.batch_size
+    workers = args.workers
+    if args.auto_workers:
+        workers = max(1, min(EDS_CPU_WORKERS_PER_GPU, cores - 2) if cuda else cores - 1)
+    processing = {"backend": "multiprocessing", "num_cpu_workers": workers, "batch_size": batch_size,
                   "deterministic": True}  # keeps the order of the documents
-    how = f"multiprocessing backend, {args.workers} CPU workers"
+    how = f"multiprocessing backend, {workers} CPU workers"
     if cuda:
         # CUDA is already initialized in this process: the workers cannot be forked.
         processing.update(num_gpu_workers=1, process_start_method="spawn")
@@ -155,7 +170,7 @@ def build_eds(engine: str, args) -> dict:
         ents = nlp.pipe(texts).map(eds_ents).set_processing(**processing)
         return [to_spans(text, found) for text, found in zip(texts, ents)]
 
-    return {"detect": detect, "par": par, "par_how": f"{how}, batch_size={args.batch_size}",
+    return {"detect": detect, "par": par, "par_how": f"{how}, batch_size={batch_size}",
             "device": "cuda" if cuda else "cpu"}
 
 
@@ -287,7 +302,11 @@ def launch(name: str, args) -> dict:
             cmd += ["--with", package]
         cmd += ["python", str(Path(__file__).resolve()), str(Path(args.file).resolve()),
                 "--worker", name, "--result", str(out), "--repeat", str(args.repeat),
-                "--workers", str(args.workers), "--batch-size", str(args.batch_size), "--lang", args.lang]
+                "--lang", args.lang]
+        if not args.auto_workers:
+            cmd += ["--workers", str(args.workers)]
+        if not args.auto_batch_size:
+            cmd += ["--batch-size", str(args.batch_size)]
         if args.device:
             cmd += ["--device", args.device]
         if args.limit is not None:
@@ -395,9 +414,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--tools", default=None,
                         help=f"comma-separated configurations (default: all): {', '.join(CONFIGS)}")
     parser.add_argument("--repeat", type=int, default=5, help="timed passes over the file (default: 5)")
-    parser.add_argument("--workers", type=int, default=os.cpu_count() or 1,
-                        help="threads or processes of the par measure (default: all cores)")
-    parser.add_argument("--batch-size", type=int, default=16, help="documents per batch of the par measure (default: 16)")
+    parser.add_argument("--workers", type=int, default=None,
+                        help="threads or processes of the par measure (default: all cores; "
+                             f"edsnlp: all but one, {EDS_CPU_WORKERS_PER_GPU} beside a GPU)")
+    parser.add_argument("--batch-size", type=int, default=None,
+                        help=f"documents per batch of the par measure (default: {BATCH_SIZE}; edsnlp: {EDS_BATCH_SIZE})")
     parser.add_argument("--device", default=None, help="torch device of the models (default: cuda if available, else cpu)")
     parser.add_argument("--lang", default="fr", help="language (default: fr)")
     parser.add_argument("--limit", type=int, default=None, help="only the first N documents")
@@ -408,8 +429,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--worker", choices=list(CONFIGS), help=argparse.SUPPRESS)
     parser.add_argument("--result", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    if args.repeat < 1 or args.workers < 1 or args.batch_size < 1:
+    if args.repeat < 1 or (args.workers or 1) < 1 or (args.batch_size or 1) < 1:
         parser.error("--repeat, --workers and --batch-size must be at least 1")
+    # The builders of edsnlp size themselves when the option is not given.
+    args.auto_workers, args.auto_batch_size = args.workers is None, args.batch_size is None
+    args.workers = args.workers or os.cpu_count() or 1
+    args.batch_size = args.batch_size or BATCH_SIZE
 
     if args.worker:
         run_worker(args)
@@ -442,7 +467,7 @@ def main(argv: list[str] | None = None) -> None:
 
     docs = next((r["docs"] for r in results if not r.get("error")), "?")
     print(f"\n{args.file}: {docs} documents, {args.repeat} timed passes, "
-          f"{args.workers} workers, batches of {args.batch_size}\n")
+          f"{args.workers} workers, batches of {args.batch_size} (edsnlp: see par below)\n")
     print(format_comparison(rows))
     print(format_notes(results), end="")
     if args.detail:
