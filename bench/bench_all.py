@@ -17,18 +17,18 @@ Detection is the ``TOTAL`` row of ``unpii bench`` (same scoring code,
 ``unpii.bench.score``, same label mappings as the script of each tool).
 
 Speed is in documents per second, over the whole file, measured ``--repeat``
-times after a warm-up pass: median and quartiles. Two measures:
-- ``seq``: one document at a time, in one process.
-- ``par``: the batch API that the tool ships (see ``par`` below the table):
-  ``mask_batch`` for unpii, ``n_process`` for Presidio, the multiprocessing
-  backend of edsnlp, ``BatchProcessor`` for OpenMed. edsnlp is sized as its
-  documentation asks (https://aphp.github.io/eds-pseudo/main/inference/):
-  batches of ``EDS_BATCH_SIZE``, ``EDS_CPU_WORKERS_PER_GPU`` CPU workers
-  beside the GPU worker, and never more processes than cores minus one;
-  ``--workers`` and ``--batch-size`` override it. The start of the worker
-  processes is part of every pass, as it is in real use. A tool without a
-  batch API (openai/privacy-filter with its constrained decoding) has no
-  ``par`` measure: none is written here for it.
+times after a warm-up pass: median and quartiles. Each tool is timed once, the
+fastest way it offers: with the batch API that it ships (``batch`` column:
+``yes``, detailed below the table): ``mask_batch`` for unpii, ``n_process``
+for Presidio, the multiprocessing backend of edsnlp, ``BatchProcessor`` for
+OpenMed. edsnlp is sized as its documentation asks
+(https://aphp.github.io/eds-pseudo/main/inference/): batches of
+``EDS_BATCH_SIZE``, ``EDS_CPU_WORKERS_PER_GPU`` CPU workers beside the GPU
+worker, and never more processes than cores minus one; ``--workers`` and
+``--batch-size`` override it. The start of the worker processes is part of
+every pass, as it is in real use. A tool without a batch API
+(openai/privacy-filter with its constrained decoding), or whose batch API
+fails, is timed one document at a time (``batch``: ``no``).
 Model loading is timed apart (``load s``). Models run on the GPU when there is
 one (``device`` column), ``--device cpu`` forces the CPU.
 
@@ -75,15 +75,14 @@ CONFIGS: dict[str, list[str]] = {
 }
 
 FIELDS = ("tool", "device", "docs", "precision", "recall", "f1", "masked", "load_s",
-          "seq_median", "seq_q1", "seq_q3", "par_median", "par_q1", "par_q3", "speedup", "error")
+          "batch", "docs_s_median", "docs_s_q1", "docs_s_q3", "error")
 
 
 # ── Tools ────────────────────────────────────────────────────────────────────
 # A builder returns a dict:
-#   detect(text) -> [(start, end, label)]     one document, scored and timed as ``seq``
-#   seq(text)                                 optional: timed as ``seq`` instead of detect
-#   par(texts) -> [[(start, end, label)]]     optional: the batch API (None when it returns no spans)
-#   par_how                                   what ``par`` is, printed below the table
+#   detect(text) -> [(start, end, label)]     one document: scored, and timed when there is no batch
+#   batch(texts) -> [[(start, end, label)]]   optional: the batch API, timed (None when it returns no spans)
+#   how                                       what ``batch`` is, printed below the table
 #   device                                    "cpu" or "cuda"
 
 def build_unpii(mode: str, args) -> dict:
@@ -94,14 +93,13 @@ def build_unpii(mode: str, args) -> dict:
     def detect(text):
         return [(s.start, s.end, s.category) for s in unpii.find_spans(text, mode=mode, lang=lang)]
 
-    def par(texts):
+    def batch(texts):
         unpii.mask_batch(texts, mode=mode, lang=lang)
 
     return {
         "detect": detect,
-        "seq": lambda text: unpii.mask(text, mode=mode, lang=lang),
-        "par": par,
-        "par_how": f"mask_batch, {args.workers} rayon threads (seq: mask)",
+        "batch": batch,
+        "how": f"mask_batch, {args.workers} rayon threads",
         "device": "cpu",
     }
 
@@ -113,7 +111,7 @@ def build_presidio(args) -> dict:
 
     lang = args.lang.lower()
     analyzer = build_analyzer(lang, SPACY_MODELS[lang])
-    batch = BatchAnalyzerEngine(analyzer)
+    engine = BatchAnalyzerEngine(analyzer)
 
     def spans(text, results):
         return to_spans(text, [(r.start, r.end, r.entity_type, r.score) for r in results])
@@ -121,21 +119,21 @@ def build_presidio(args) -> dict:
     def detect(text):
         return spans(text, analyzer.analyze(text, language=lang, score_threshold=0.0))
 
-    def par(texts):
-        results = batch.analyze_iterator(texts, language=lang, batch_size=args.batch_size,
+    def batch(texts):
+        results = engine.analyze_iterator(texts, language=lang, batch_size=args.batch_size,
                                          n_process=args.workers, score_threshold=0.0)
         return [spans(text, r) for text, r in zip(texts, results)]
 
     return {
         "detect": detect,
-        "par": par,
-        "par_how": f"BatchAnalyzerEngine, n_process={args.workers}, batch_size={args.batch_size}",
+        "batch": batch,
+        "how": f"BatchAnalyzerEngine, n_process={args.workers}, batch_size={args.batch_size}",
         "device": "cpu",
     }
 
 
 def eds_ents(doc) -> list[tuple[int, int, str]]:
-    """Entities of a Doc as plain tuples. Runs in the workers of the par measure:
+    """Entities of a Doc as plain tuples. Runs in the workers of the batch measure:
     sending the Doc itself back to the parent costs more than the detection."""
     return [(e.start_char, e.end_char, e.label_) for e in doc.ents]
 
@@ -168,11 +166,11 @@ def build_eds(engine: str, args) -> dict:
         processing.update(num_gpu_workers=1, process_start_method="spawn")
         how += " + 1 GPU worker"
 
-    def par(texts):
+    def batch(texts):
         ents = nlp.pipe(texts).map(eds_ents).set_processing(**processing)
         return [to_spans(text, found) for text, found in zip(texts, ents)]
 
-    return {"detect": detect, "par": par, "par_how": f"{how}, batch_size={batch_size}",
+    return {"detect": detect, "batch": batch, "how": f"{how}, batch_size={batch_size}",
             "device": "cuda" if cuda else "cpu"}
 
 
@@ -185,7 +183,7 @@ def build_openmed(args) -> dict:
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     refused: list[str] = []
     config = OpenMedConfig(device=device)
-    loader = ModelLoader(config)  # one copy of the model for both measures
+    loader = ModelLoader(config)  # one copy of the model for the scored pass and the batch
     detect = load(args.lang, OPENMED_MODEL, OPENMED_THRESHOLD, device, refused, loader)
     processor = BatchProcessor(
         model_name=OPENMED_MODEL, operation="extract_pii", batch_size=args.batch_size,
@@ -193,20 +191,20 @@ def build_openmed(args) -> dict:
         continue_on_error=True, lang=args.lang, use_smart_merging=True,
     )
 
-    def par(texts):
+    def batch(texts):
         filled = [i for i, text in enumerate(texts) if text.strip()]  # extract_pii rejects an empty text
         out = [[] for _ in texts]
         items = processor.process_texts([texts[i] for i in filled]).items
         for i, item in zip(filled, items):
-            if item.error or item.result is None:  # refused text: no detection, as in seq
+            if item.error or item.result is None:  # refused text: no detection, as in detect
                 continue
             ents = [(e.start, e.end, e.label) for e in item.result.entities
                     if e.start is not None and e.end is not None]
             out[i] = to_spans(texts[i], ents)
         return out
 
-    return {"detect": detect, "par": par, "refused": refused,
-            "par_how": f"BatchProcessor(extract_pii), batch_size={args.batch_size}", "device": device}
+    return {"detect": detect, "batch": batch, "refused": refused,
+            "how": f"BatchProcessor(extract_pii), batch_size={args.batch_size}", "device": device}
 
 
 def build_openai(args) -> dict:
@@ -261,23 +259,25 @@ def run_worker(args) -> None:
     found = iter(preds)
     rows = score(docs, lambda text: next(found), unpii.groups(args.lang))
 
-    seq = tool.get("seq", detect)
     refused = len(tool.get("refused", ()))  # counted on the scored pass only
     result = {
         "refused": refused, "tool": args.worker, "device": tool["device"], "docs": len(texts), "rows": rows, "load_s": load_s,
-        "seq": timed(lambda: [seq(text) for text in texts], args.repeat, len(texts)),
-        "par": None, "par_how": tool.get("par_how"), "par_differs": None, "par_error": None,
+        "rates": None, "batch": False, "how": tool.get("how"), "batch_differs": None, "batch_error": None,
     }
 
-    par = tool.get("par")
-    if par:
+    # One speed measure: the batch API when the tool has one, else one document at a time.
+    batch = tool.get("batch")
+    if batch:
         try:
-            batch = par(texts)  # warm-up
-            if batch is not None:
-                result["par_differs"] = sum(a != b for a, b in zip(preds, batch))
-            result["par"] = timed(lambda: par(texts), args.repeat, len(texts))
-        except Exception as e:  # the seq measure is kept
-            result["par_error"] = f"{type(e).__name__}: {e}"
+            found = batch(texts)  # warm-up
+            if found is not None:
+                result["batch_differs"] = sum(a != b for a, b in zip(preds, found))
+            result["rates"] = timed(lambda: batch(texts), args.repeat, len(texts))
+            result["batch"] = True
+        except Exception as e:  # timed one document at a time instead
+            result["batch_error"] = f"{type(e).__name__}: {e}"
+    if result["rates"] is None:
+        result["rates"] = timed(lambda: [detect(text) for text in texts], args.repeat, len(texts))
 
     Path(args.result).write_text(json.dumps(result), encoding="utf-8")
 
@@ -343,13 +343,9 @@ def flatten(result: dict) -> dict:
     total = result["rows"][-1]
     row.update(device=result["device"], docs=result["docs"], load_s=result["load_s"],
                **{key: total[key] for key in ("precision", "recall", "f1", "masked")})
-    for key in ("seq", "par"):
-        stats = summary(result[key])
-        if stats:
-            row[f"{key}_median"], row[f"{key}_q1"], row[f"{key}_q3"] = stats
-    if row["par_median"] is not None:
-        row["speedup"] = row["par_median"] / row["seq_median"]
-    row["error"] = result.get("par_error")
+    row["batch"] = "yes" if result["batch"] else "no"
+    row["docs_s_median"], row["docs_s_q1"], row["docs_s_q3"] = summary(result["rates"])
+    row["error"] = result.get("batch_error")
     return row
 
 
@@ -357,10 +353,8 @@ def _rate(value: float) -> str:
     return f"{value:,.0f}" if value >= 100 else f"{value:.1f}" if value >= 10 else f"{value:.2f}"
 
 
-def _speed(row: dict, key: str) -> str:
-    if row[f"{key}_median"] is None:
-        return "-"
-    return f"{_rate(row[f'{key}_median'])} [{_rate(row[f'{key}_q1'])}–{_rate(row[f'{key}_q3'])}]"
+def _speed(row: dict) -> str:
+    return f"{_rate(row['docs_s_median'])} [{_rate(row['docs_s_q1'])}–{_rate(row['docs_s_q3'])}]"
 
 
 def format_comparison(rows: list[dict]) -> str:
@@ -369,16 +363,15 @@ def format_comparison(rows: list[dict]) -> str:
         return "-" if value is None else f"{value:.1%}"
 
     header = ["tool", "device", "precision", "recall", "f1", "masked", "load s",
-              "seq docs/s [Q1–Q3]", "par docs/s [Q1–Q3]", "speedup"]
+              "batch", "docs/s [Q1–Q3]"]
     table = [header]
     for row in rows:
         if row["device"] is None:
-            table.append([row["tool"], "failed"] + ["-"] * 8)
+            table.append([row["tool"], "failed"] + ["-"] * 7)
             continue
         table.append([
             row["tool"], row["device"], pct(row["precision"]), pct(row["recall"]), pct(row["f1"]),
-            pct(row["masked"]), f"{row['load_s']:.1f}", _speed(row, "seq"), _speed(row, "par"),
-            "-" if row["speedup"] is None else f"x{row['speedup']:.1f}",
+            pct(row["masked"]), f"{row['load_s']:.1f}", row["batch"], _speed(row),
         ])
     widths = [max(len(line[i]) for line in table) for i in range(len(header))]
     lines = []
@@ -392,22 +385,23 @@ def format_comparison(rows: list[dict]) -> str:
 
 
 def format_notes(results: list[dict]) -> str:
-    """What ``par`` is for each tool, and what went wrong."""
+    """How each tool was timed (its batch API, or one document at a time), and what went wrong."""
     width = max(len(r["tool"]) for r in results)
     lines = []
     for r in results:
         if r.get("error"):
             note = f"failed: {r['error']}"
-        elif r.get("par_error"):
-            note = f"{r['par_how']}: failed, {r['par_error']}"
         else:
-            note = r.get("par_how") or "no batch API"
+            if r.get("batch_error"):
+                note = f"{r['how']}: failed, {r['batch_error']}; timed one document at a time"
+            else:
+                note = r.get("how") or "no batch API: one document at a time"
             if r.get("refused"):
                 note += f" ({r['refused']} documents refused by the tool: no detection)"
-            if r.get("par_differs"):
-                note += f" ({r['par_differs']} documents with other spans than seq)"
+            if r.get("batch_differs"):
+                note += f" ({r['batch_differs']} documents with other spans than one at a time)"
         lines.append(f"  {r['tool']:<{width}}  {note}")
-    return "par:\n" + "\n".join(lines) + "\n"
+    return "batch:\n" + "\n".join(lines) + "\n"
 
 
 def format_comparison_csv(rows: list[dict]) -> str:
@@ -425,10 +419,10 @@ def main(argv: list[str] | None = None) -> None:
                         help=f"comma-separated configurations (default: all): {', '.join(CONFIGS)}")
     parser.add_argument("--repeat", type=int, default=5, help="timed passes over the file (default: 5)")
     parser.add_argument("--workers", type=int, default=None,
-                        help="threads or processes of the par measure (default: all cores; "
+                        help="threads or processes of the batch API (default: all cores; "
                              f"edsnlp: all but one, {EDS_CPU_WORKERS_PER_GPU} beside a GPU)")
     parser.add_argument("--batch-size", type=int, default=None,
-                        help=f"documents per batch of the par measure (default: {BATCH_SIZE}; edsnlp: {EDS_BATCH_SIZE})")
+                        help=f"documents per batch of the batch API (default: {BATCH_SIZE}; edsnlp: {EDS_BATCH_SIZE})")
     parser.add_argument("--device", default=None, help="torch device of the models (default: cuda if available, else cpu)")
     parser.add_argument("--lang", default="fr", help="language (default: fr)")
     parser.add_argument("--limit", type=int, default=None, help="only the first N documents")
@@ -480,7 +474,7 @@ def main(argv: list[str] | None = None) -> None:
 
     docs = next((r["docs"] for r in results if not r.get("error")), "?")
     print(f"\n{args.file}: {docs} documents, {args.repeat} timed passes, "
-          f"{args.workers} workers, batches of {args.batch_size} (edsnlp: see par below)\n")
+          f"{args.workers} workers, batches of {args.batch_size} (edsnlp: see batch below)\n")
     print(format_comparison(rows))
     print(format_notes(results), end="")
     if args.detail:
