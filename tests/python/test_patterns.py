@@ -943,3 +943,78 @@ class TestListNameTakesNextWord:
     ])
     def test_standard(self, text, expected):
         assert unpii.mask(text) == expected
+
+
+class TestAbbreviatedMonths:
+    @pytest.mark.parametrize("text,expected", [
+        ("vu le 3 janv. 2020 en consultation", "3 janv. 2020"),
+        ("vu le 3 janv 2020", "3 janv 2020"),
+        ("opéré le 1er sept 2021", "1er sept 2021"),
+        ("scanner de déc. 2019", "déc. 2019"),
+        ("contrôle le 12 fév", "12 fév"),
+        ("le 14 juil. 2022", "14 juil. 2022"),
+        ("Oct. 2018 : pose de stent", "Oct. 2018"),
+        ("revu fin nov pour contrôle", "nov"),
+        ("depuis sept. sous traitement", "sept."),
+    ])
+    def test_date(self, text, expected):
+        assert spans(text) == [(expected, "DATE")]
+
+    def test_birth_date(self):
+        assert spans("né le 3 avr. 1948") == [("3 avr. 1948", "BIRTH_DATE")]
+
+    @pytest.mark.parametrize("text", [
+        "depuis sept ans",
+        "en sept jours",
+        "OCT 2020 : épaisseur maculaire normale",
+        "3 octets",
+        "2 novices",
+    ])
+    def test_not_a_date(self, text):
+        assert spans(text) == []
+
+
+class TestFullNir:
+    @pytest.mark.parametrize("text", [
+        "2 55 08 2A 123 456 12",   # Corse
+        "255082B12345612",
+        "1 85 20 78 006 084 36",   # mois fictif (20-42, 50-99)
+        "185507800608436",
+        "785057800608436",         # NIR provisoire (3, 4, 7, 8)
+        "8 85 05 78 006 084 36",
+        "1 85 05 78 006 084 36",
+        "1850578006084",
+    ])
+    def test_nir(self, text):
+        assert spans(f"NIR : {text} fin") == [(text, "SSN")]
+
+    @pytest.mark.parametrize("text", [
+        "1 85 13 78 006 084 36",   # mois 13-19 : invalide
+        "585057800608436",         # 5, 6, 9 : pas un NIR
+        "78505780060843",          # provisoire : 15 chiffres exactement
+    ])
+    def test_not_a_nir(self, text):
+        assert "SSN" not in categories(f"NIR : {text} fin")
+
+
+class TestMarriedName:
+    @pytest.mark.parametrize("text,expected", [
+        ("Mme Zzyxa ep. Qwrtz, 67 ans", "Mme <PERSON>, 67 ans"),
+        ("Mme ZZYXA EP. QWRTZ Abcde", "Mme <PERSON>"),
+        ("Madame Zzyxa épouse Qwrtz", "Madame <PERSON>"),
+        ("Patiente : Zzyxa ep. Qwrtz", "Patiente : <PERSON>"),
+        ("Nom : ZZYXA ep. QWRTZ", "Nom : <PERSON>"),
+    ])
+    @pytest.mark.parametrize("mode", ["standard", "paranoid"])
+    def test_ep(self, text, expected, mode):
+        assert unpii.mask(text, mode=mode) == expected
+
+
+class TestReferent:
+    @pytest.mark.parametrize("text,expected", [
+        ("Référent : ZZYXA Abcde", "Référent : <PERSON>"),
+        ("Médecin référent : Dr Abcde Zzyxa", "Médecin référent : Dr <PERSON>"),
+        ("Référente : Abcde Zzyxa", "Référente : <PERSON>"),
+    ])
+    def test_role_label(self, text, expected):
+        assert unpii.mask(text) == expected

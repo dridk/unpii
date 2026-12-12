@@ -11,15 +11,16 @@ PERSON:
       # Titre ("M" sans point compris, sauf après un deux-points : "Sexe : M Poids") + initiales
       # optionnelles, avec ou sans point ("Mme A. Franch", "Mme A Franch") + nom (capture tout après le
       # titre, sur la même ligne ; particules en minuscules admises avant et entre les mots :
-      # "Mme le Cornu", "Mr le CATANBA GUIERMO", "Mme De Vitry d'Avaucourt")
-      - '(?:\b(?:(?i:Docteure?|Dr\.?|Professeure?|Prof\.?|Pr\.?|Monsieur|Mr\.?|Madame|Mme\.?|Mademoiselle|Mlle\.?|Melle\.?|Mle\.?))[ \t]+|\bM\.[ \t]*|(?:(?m:^)[ \t]*|[^:\s][ \t]+)M[ \t]+)((?:\p{Lu}(?:[\.\-]+[ \t]*|[ \t]+))*(?:(?:de|du|des|le|la|da|dos|van|von|den|der)[ \t]+){0,2}(?:[dDlL][''’])?\p{Lu}[\p{L}''’\-]+(?:[ \t\-]+(?:(?:de|du|des|le|la|da|dos|van|von|den|der)[ \t]+)*(?:[dD][''’])?\p{Lu}[\p{L}''’\-]+)*)'
+      # "Mme le Cornu", "Mr le CATANBA GUIERMO", "Mme De Vitry d'Avaucourt" ; "ep." / "épouse"
+      # admis entre deux noms, ici et dans les champs étiquetés)
+      - '(?:\b(?:(?i:Docteure?|Dr\.?|Professeure?|Prof\.?|Pr\.?|Monsieur|Mr\.?|Madame|Mme\.?|Mademoiselle|Mlle\.?|Melle\.?|Mle\.?))[ \t]+|\bM\.[ \t]*|(?:(?m:^)[ \t]*|[^:\s][ \t]+)M[ \t]+)((?:\p{Lu}(?:[\.\-]+[ \t]*|[ \t]+))*(?:(?:de|du|des|le|la|da|dos|van|von|den|der)[ \t]+){0,2}(?:[dDlL][''’])?\p{Lu}[\p{L}''’\-]+(?:[ \t\-]+(?:(?:de|du|des|le|la|da|dos|van|von|den|der|(?i:[eé]p\.|[eé]pouse))[ \t]+)*(?:[dD][''’])?\p{Lu}[\p{L}''’\-]+)*)'
       # Champ étiqueté : "NOM : DUPONT", "Nom de naissance : Le Goff" (même ligne,
       # mots commençant par une majuscule ; s'arrête avant une autre étiquette "Prénom :")
-      - '(?i:\bnom(?:\s+(?:de\s+naissance|de\s+jeune\s+fille|de\s+famille|d[''’]usage|d[''’][eé]pouse|usuel|marital|patronymique)|\s*(?:/|,|et)\s*pr[eé]noms?)?)[ \t]*:[ \t]*(?:((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}?)[ \t]+(?i:pr[eé]nom|nom|n[eé]e?|n[eé]\(e\)|date|ddn|sexe|[aâ]ge|nir|ipp|adresse|t[eé]l)\b[^:\n]{0,25}:|((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}))'
+      - '(?i:\bnom(?:\s+(?:de\s+naissance|de\s+jeune\s+fille|de\s+famille|d[''’]usage|d[''’][eé]pouse|usuel|marital|patronymique)|\s*(?:/|,|et)\s*pr[eé]noms?)?)[ \t]*:[ \t]*(?:((?:(?:de|du|des|le|la|van|von|den|der|(?i:[eé]p\.|[eé]pouse))[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der|(?i:[eé]p\.|[eé]pouse))[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}?)[ \t]+(?i:pr[eé]nom|nom|n[eé]e?|n[eé]\(e\)|date|ddn|sexe|[aâ]ge|nir|ipp|adresse|t[eé]l)\b[^:\n]{0,25}:|((?:(?:de|du|des|le|la|van|von|den|der|(?i:[eé]p\.|[eé]pouse))[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der|(?i:[eé]p\.|[eé]pouse))[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}))'
       # Champ étiqueté : "PRENOM : Zoé", "Prénoms : Jean Pierre"
-      - '(?i:\bpr[eé]nom(?:s|\(s\))?(?:\s*(?:/|,|et)\s*nom)?)[ \t]*:[ \t]*(?:((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}?)[ \t]+(?i:pr[eé]nom|nom|n[eé]e?|n[eé]\(e\)|date|ddn|sexe|[aâ]ge|nir|ipp|adresse|t[eé]l)\b[^:\n]{0,25}:|((?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der)[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}))'
+      - '(?i:\bpr[eé]nom(?:s|\(s\))?(?:\s*(?:/|,|et)\s*nom)?)[ \t]*:[ \t]*(?:((?:(?:de|du|des|le|la|van|von|den|der|(?i:[eé]p\.|[eé]pouse))[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der|(?i:[eé]p\.|[eé]pouse))[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}?)[ \t]+(?i:pr[eé]nom|nom|n[eé]e?|n[eé]\(e\)|date|ddn|sexe|[aâ]ge|nir|ipp|adresse|t[eé]l)\b[^:\n]{0,25}:|((?:(?:de|du|des|le|la|van|von|den|der|(?i:[eé]p\.|[eé]pouse))[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*(?:[ \t]+(?:(?:de|du|des|le|la|van|von|den|der|(?i:[eé]p\.|[eé]pouse))[ \t]+){0,2}(?:[dl][''’])?\p{Lu}[\p{L}''’\-]*){0,3}))'
       # "L'enfant Gabriel Martin", "la patiente Jeanne Le Goff" : au moins deux mots à majuscule
-      - '(?i:\b(?:enfant|patiente?))[ \t]+((?:[dD][''’])?\p{Lu}[\p{L}''’\-]+(?:[ \t]+(?:(?:de|du|des|le|la|da|dos|van|von|den|der)[ \t]+)*(?:[dD][''’])?\p{Lu}[\p{L}''’\-]+){1,3})'
+      - '(?i:\b(?:enfant|patiente?))[ \t]+((?:[dD][''’])?\p{Lu}[\p{L}''’\-]+(?:[ \t]+(?:(?:de|du|des|le|la|da|dos|van|von|den|der|(?i:[eé]p\.|[eé]pouse))[ \t]+)*(?:[dD][''’])?\p{Lu}[\p{L}''’\-]+){1,3})'
       # Signature d'interne : "Interne Bob SCHUTZ", "Interne : Bob Schutz", "l'interne Bob Schutz".
       # Au moins deux mots à majuscule, et "Interne" en début de ligne ou après une ponctuation,
       # pour ne pas masquer "Médecine Interne Hôpital Morvan" ni "Interne des Hôpitaux".
@@ -27,7 +28,7 @@ PERSON:
       # Champ étiqueté désignant une personne : "Patient : Noël Vasseur", "Personne de confiance :
       # Zoé Le Goff", "Dicté par Bob Schutz". Au moins deux mots à majuscule ("Patient : Autonome"
       # n'est pas un nom). Après un titre, la règle des titres s'applique seule (pas de capture).
-      - '(?:(?i:\b(?:patiente?|enfant|externe|sage-femme|concerne|personne[ \t]+(?:de[ \t]+confiance|[aà][ \t]+pr[eé]venir)|m[eé]decin(?:[ \t]+(?:traitant|r[eé]f[eé]rent|adresseur|prescripteur|responsable))?|signataires?|chef(?:fe)?[ \t]+de[ \t]+(?:service|clinique)|praticien(?:ne)?[ \t]+hospitali(?:er|[eè]re)|chirurgien(?:ne)?|anesth[eé]siste|op[eé]rateur|op[eé]ratrice|r[eé]dacteur|r[eé]dactrice))[ \t]*:|(?i:\b(?:dict[eé]|sign[eé]|r[eé]dig[eé]|valid[eé]|saisi|relu)e?(?:[ \t]+[eé]lectroniquement)?[ \t]+par)[ \t]*:?)[ \t]*(?:(?i:(?:le|la)[ \t]+)?(?i:docteure?|dr|professeure?|prof|pr|monsieur|mr|madame|mme|mademoiselle|mlle|m)\b\.?[ \t]+|((?:[dD][''’])?\p{Lu}[\p{L}''’\-]+(?:[ \t]+(?:(?:de|du|des|le|la|da|dos|van|von|den|der)[ \t]+)*(?:[dD][''’])?\p{Lu}[\p{L}''’\-]+){1,3}))'
+      - '(?:(?i:\b(?:patiente?|enfant|externe|sage-femme|concerne|personne[ \t]+(?:de[ \t]+confiance|[aà][ \t]+pr[eé]venir)|m[eé]decin(?:[ \t]+(?:traitant|r[eé]f[eé]rent|adresseur|prescripteur|responsable))?|signataires?|r[eé]f[eé]rente?|chef(?:fe)?[ \t]+de[ \t]+(?:service|clinique)|praticien(?:ne)?[ \t]+hospitali(?:er|[eè]re)|chirurgien(?:ne)?|anesth[eé]siste|op[eé]rateur|op[eé]ratrice|r[eé]dacteur|r[eé]dactrice))[ \t]*:|(?i:\b(?:dict[eé]|sign[eé]|r[eé]dig[eé]|valid[eé]|saisi|relu)e?(?:[ \t]+[eé]lectroniquement)?[ \t]+par)[ \t]*:?)[ \t]*(?:(?i:(?:le|la)[ \t]+)?(?i:docteure?|dr|professeure?|prof|pr|monsieur|mr|madame|mme|mademoiselle|mlle|m)\b\.?[ \t]+|((?:[dD][''’])?\p{Lu}[\p{L}''’\-]+(?:[ \t]+(?:(?:de|du|des|le|la|da|dos|van|von|den|der|(?i:[eé]p\.|[eé]pouse))[ \t]+)*(?:[dD][''’])?\p{Lu}[\p{L}''’\-]+){1,3}))'
       # Bloc signature : une ligne qui commence par un nom (au moins deux mots à majuscule) suivi
       # d'une fonction, après une virgule ("Marc Fernandes, Interne des Hôpitaux") ou sur la ligne
       # suivante ("Nath Maillet\nPraticien Hospitalier"). Sur la ligne suivante la fonction ne doit
@@ -62,7 +63,7 @@ PERSON:
       # Titre + premier mot quelle que soit la casse, puis les mots à majuscule : "docteur bouton",
       # "Monsieur B.", "M Dupont". Un dernier mot en minuscules est pris après deux mots
       # ("Dr Anna Gomez aparicio", "Mme Riyan Ortiz de la rosa") ou après une particule ("Mme Le coz").
-      - '\b(?:(?i:Docteure?|Dr|Professeure?|Prof|Pr|Monsieur|Mr|Madame|Mme|Mademoiselle|Mlle|Melle|Mle)|M)(?:\.[ \t]*|[ \t]+)((?:\p{Lu}\.|\p{L}[\p{L}''’\-]+)(?:[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit)[ \t]+){0,2}(?:\p{Lu}\.|\p{Lu}[\p{L}''’\-]+)){1,3}[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit)[ \t]+){0,2}\p{Ll}[\p{L}''’\-]{2,}|(?:De|Du|Des|Da|Di|Le|La|Mc|St|Ten|Van|Von|El|Al|Ben)[ \t]+\p{Ll}[\p{L}''’\-]{2,}|(?:\p{Lu}\.|\p{L}[\p{L}''’\-]+)(?:[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit)[ \t]+){0,2}(?:\p{Lu}\.|\p{Lu}[\p{L}''’\-]+)){0,3})'
+      - '\b(?:(?i:Docteure?|Dr|Professeure?|Prof|Pr|Monsieur|Mr|Madame|Mme|Mademoiselle|Mlle|Melle|Mle)|M)(?:\.[ \t]*|[ \t]+)((?:\p{Lu}\.|\p{L}[\p{L}''’\-]+)(?:[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit|(?i:[eé]p\.|[eé]pouse))[ \t]+){0,2}(?:\p{Lu}\.|\p{Lu}[\p{L}''’\-]+)){1,3}[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit|(?i:[eé]p\.|[eé]pouse))[ \t]+){0,2}\p{Ll}[\p{L}''’\-]{2,}|(?:De|Du|Des|Da|Di|Le|La|Mc|St|Ten|Van|Von|El|Al|Ben)[ \t]+\p{Ll}[\p{L}''’\-]{2,}|(?:\p{Lu}\.|\p{L}[\p{L}''’\-]+)(?:[ \t]+(?:(?:de|du|des|da|di|do|dos|la|le|van|von|den|der|dit|(?i:[eé]p\.|[eé]pouse))[ \t]+){0,2}(?:\p{Lu}\.|\p{Lu}[\p{L}''’\-]+)){0,3})'
 
 PHONE:
   standard:
@@ -94,41 +95,43 @@ BIRTH_DATE:
       # né(e) le DD/MM/YYYY ou DD/MM/YY ou DD.MM.YY (aussi "Née : ...", "Né(e) le : ...")
       - '(?i)\bn[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.]\d{2,4})'
       # né(e) le 3 janvier 2020 / né(e) le 23e avril 1948
-      - '(?i)\bn[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(?:19|20)?\d{2})?)'
+      - '(?i)\bn[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)(?:\s+(?:19|20)?\d{2})?)'
       # né(e) le mois JJ, YYYY (septembre 29, 2000)
-      - '(?i)\bn[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
+      - '(?i)\bn[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
       # né(e) le mois/YY (juin/47)
-      - '(?i)\bn[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)[/\-]\d{2,4})'
+      - '(?i)\bn[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)[/\-]\d{2,4})'
       # né(e) le YYYY-MM-DDThh:mm:ss (ISO timestamp)
       - '(?i)\bn[eé](?:e|\(e\))?(?:\s+le\s*:?\s*|\s*:\s*)((?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?)'
       # Date de naissance: DD/MM/YYYY ou DD/MM/YY (aussi "DDN : ...")
       - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.]\d{2,4})'
       # Date de naissance: 3 janvier 2020 / 23e avril 1948
-      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(?:19|20)?\d{2})?)'
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)(?:\s+(?:19|20)?\d{2})?)'
       # Date de naissance: mois JJ, YYYY (septembre 29, 2000)
-      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2})'
       # Date de naissance: mois/YY (juin/47)
-      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)[/\-]\d{2,4})'
+      - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)[/\-]\d{2,4})'
       # Date de naissance: YYYY-MM-DDThh:mm:ss
       - '(?i)(?:date\s+de\s+naissance\s*:|\bddn\s*:?)\s*((?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?)'
 
 DATE:
   standard:
     patterns:
+      # Mois abrégés admis partout ("3 janv. 2020", "déc 2019") ; "OCT" en capitales
+      # n'est pas un mois (tomographie)
       # DD/MM/YYYY
       - '\b(?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.](?:19|20)\d{2}\b'
       # DD/MM/YY, même séparateur des deux côtés (pas "7.5-11" ni "21/7.28")
       - '\b(?:(?:0?[1-9]|[12]\d|3[01])/(?:0?[1-9]|1[0-2])/|(?:0?[1-9]|[12]\d|3[01])-(?:0?[1-9]|1[0-2])-|(?:0?[1-9]|[12]\d|3[01])\.(?:0?[1-9]|1[0-2])\.)\d{2}\b'
       # 8 juillet 2020 / 23e avril 1948
-      - '(?i)\b(?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:19|20)?\d{2,4}\b'
+      - '(?i)\b(?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)\s+(?:19|20)?\d{2,4}\b'
       # 20 mars
-      - '(?i)\b(?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\b'
+      - '(?i)\b(?:0?[1-9]|[12]\d|3[01])(?:e|er)?\s+(?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)\b'
       # septembre 29, 2000 / mars 11e, 1965
-      - '(?i)\b(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2,4}\b'
+      - '(?i)\b(?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)\s+(?:0?[1-9]|[12]\d|3[01])(?:e|er)?,?\s+(?:19|20)?\d{2,4}\b'
       # février 2020
-      - '(?i)\b(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\s+(?:19|20)\d{2}\b'
+      - '(?i)\b(?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)\s+(?:19|20)\d{2}\b'
       # mois/YY (juin/47, novembre/70)
-      - '(?i)\b(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)[/\-]\d{2,4}\b'
+      - '(?i)\b(?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)[/\-]\d{2,4}\b'
       # MM/YYYY (10/2010)
       - '\b(?:0?[1-9]|1[0-2])/(?:19|20)\d{2}\b'
       # JJ/MM sans année, introduit par un mot de date : "le 18/07", "du 10/11 au 15/11"
@@ -145,11 +148,12 @@ DATE:
       # Période dont le début n'est qu'un jour, masquée d'un seul tenant : "du 20 au
       # 27/07", "du 1er au 5 mars 2025". Avec deux dates complètes ("du 10/05 au
       # 13/05/2021") chaque date reste un span.
-      - '(?i:\bdu[ \t]+)((?i:(?:0?[1-9]|[12]\d|3[01])(?:er)?[ \t]+au[ \t]+(?:0?[1-9]|[12]\d|3[01])(?:er)?(?:/(?:(?:0[1-9]|1[0-2])(?:/(?:19|20)?\d{2})?|[1-9]/(?:19|20)?\d{2})|[ \t]+(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:[ \t]+(?:19|20)\d{2})?)))\b'
+      - '(?i:\bdu[ \t]+)((?i:(?:0?[1-9]|[12]\d|3[01])(?:er)?[ \t]+au[ \t]+(?:0?[1-9]|[12]\d|3[01])(?:er)?(?:/(?:(?:0[1-9]|1[0-2])(?:/(?:19|20)?\d{2})?|[1-9]/(?:19|20)?\d{2})|[ \t]+(?:janvier|janv?\.?|f[eé]vrier|f[eé]vr?\.?|mars|avril|avr\.?|mai|juin|juillet|juill?\.?|ao[uû]t|septembre|sept\.?|octobre|(?-i:[oO]ct)\.?|novembre|nov\.?|d[eé]cembre|d[eé]c\.?)(?:[ \t]+(?:19|20)\d{2})?)))\b'
       # Année seule entre parenthèses : "(2010)", "(2021, 2023)"
       - '\([ \t]*((?:19\d{2}|20[0-4]\d))[ \t]*[),;:]'
-      # Mois seul introduit par un mot de date : "en octobre", "début août"
-      - '(?i:\b(?:en|depuis|d[eé]but|fin|courant|mi-?)[ \t]+)((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre))\b'
+      # Mois seul introduit par un mot de date : "en octobre", "début août", "fin nov"
+      # ("sept" abrégé exige le point : "depuis sept ans")
+      - '(?i:\b(?:en|depuis|d[eé]but|fin|courant|mi-?)[ \t]+)((?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre|janv?|f[eé]vr?|avr|juill?|oct|nov|d[eé]c)\b|sept\.)'
       # YYYY-MM-DD (ISO) with optional Thh:mm:ss
       - '\b(?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2})?\b'
   paranoid:
@@ -191,10 +195,12 @@ ZIP_CODE:
 SSN:
   standard:
     patterns:
-      # NIR compact
-      - '\b[12]\d{2}(?:0[1-9]|1[0-2])\d{2}\d{3}\d{3}(?:\d{2})?\b'
+      # NIR compact (mois fictifs 20-42 et 50-99, Corse 2A/2B)
+      - '\b[12]\d{2}(?:0[1-9]|1[0-2]|[2-35-9]\d|4[0-2])(?:\d{2}|2[abAB])\d{3}\d{3}(?:\d{2})?\b'
       # NIR avec espaces
-      - '\b[12]\s?\d{2}\s?(?:0[1-9]|1[0-2])\s?\d{2}\s?\d{3}\s?\d{3}\s?(?:\d{2})?\b'
+      - '\b[12]\s?\d{2}\s?(?:0[1-9]|1[0-2]|[2-35-9]\d|4[0-2])\s?(?:\d{2}|2[abAB])\s?\d{3}\s?\d{3}(?:\s?\d{2})?\b'
+      # NIR provisoire : 3, 4, 7 ou 8 puis 14 chiffres
+      - '\b[3478]\s?\d{2}\s?\d{2}\s?\d{2}\s?\d{3}\s?\d{3}\s?\d{2}\b'
 
 IBAN:
   standard:
