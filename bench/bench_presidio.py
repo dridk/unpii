@@ -80,8 +80,8 @@ def to_spans(text: str, results) -> list[tuple[int, int, str]]:
     return [(s["start"], s["end"], s["label"]) for s in merge_adjacent(text, spans)]
 
 
-def load(lang: str, model: str, threshold: float):
-    """Return a ``detect(text) -> [(start, end, label)]`` function running Presidio."""
+def build_analyzer(lang: str, model: str):
+    """Build the Presidio ``AnalyzerEngine`` of a language, with a spaCy model."""
     import logging
 
     from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
@@ -99,7 +99,12 @@ def load(lang: str, model: str, threshold: float):
         raise SystemExit(f"spaCy model {model} is not installed, see the top of {__file__}") from e
     registry = RecognizerRegistry(supported_languages=[lang])
     registry.load_predefined_recognizers(languages=[lang], nlp_engine=nlp_engine)
-    analyzer = AnalyzerEngine(nlp_engine=nlp_engine, registry=registry, supported_languages=[lang])
+    return AnalyzerEngine(nlp_engine=nlp_engine, registry=registry, supported_languages=[lang])
+
+
+def load(lang: str, model: str, threshold: float):
+    """Return a ``detect(text) -> [(start, end, label)]`` function running Presidio."""
+    analyzer = build_analyzer(lang, model)
 
     def detect(text: str) -> list[tuple[int, int, str]]:
         results = analyzer.analyze(text, language=lang, score_threshold=threshold)

@@ -28,6 +28,8 @@ are the unpii groups of ``--lang``:
 - OpenMed has no NUMBER in French: annotated NUMBER spans count as misses.
 - Adjacent detections of the same group are merged (first name + last name,
   building number + street + city).
+- A text that OpenMed refuses (a line of 100 dashes is "suspicious content")
+  has no detection: its annotated spans count as misses.
 - Labels that unpii does not target (``PREFIX``, ``AGE``, ``GENDER``,
   ``JOBTITLE``, ``ORGANIZATION``, ``TIME``...) keep their name: they are not
   scored, but they count in the ``masked`` column, and in a JSONL written with
@@ -95,15 +97,27 @@ def to_spans(text: str, ents) -> list[tuple[int, int, str]]:
     return [(s["start"], s["end"], s["label"]) for s in merge_adjacent(text, spans)]
 
 
-def load(lang: str, model: str | None, threshold: float, device: str | None):
-    """Return a ``detect(text) -> [(start, end, label)]`` function running OpenMed."""
-    from openmed import OpenMedConfig, extract_pii
+def load(lang: str, model: str | None, threshold: float, device: str | None, refused: list | None = None,
+         loader=None):
+    """Return a ``detect(text) -> [(start, end, label)]`` function running OpenMed.
 
+    OpenMed refuses some texts (a run of 100 identical characters such as a
+    line of dashes, mostly punctuation...): such a document has no detection,
+    and its error is appended to ``refused`` when given. ``loader`` is an
+    OpenMed ``ModelLoader`` to share; without one, ``extract_pii`` would load
+    the model again at every call.
+    """
+    import sys
+
+    from openmed import ModelLoader, OpenMedConfig, extract_pii
+
+    config = OpenMedConfig(device=device)
     kwargs = {
         "lang": lang,
         "confidence_threshold": threshold,
         "use_smart_merging": True,
-        "config": OpenMedConfig(device=device),
+        "config": config,
+        "loader": loader or ModelLoader(config),
     }
     if model:
         kwargs["model_name"] = model
@@ -111,7 +125,14 @@ def load(lang: str, model: str | None, threshold: float, device: str | None):
     def detect(text: str) -> list[tuple[int, int, str]]:
         if not text.strip():  # extract_pii rejects an empty text
             return []
-        result = extract_pii(text, **kwargs)
+        try:
+            result = extract_pii(text, **kwargs)
+        except ValueError as e:  # InputValidationError: the text is refused before the model
+            if refused is not None:
+                refused.append(str(e))
+            else:
+                print(f"openmed: document refused, no detection ({e})", file=sys.stderr)
+            return []
         ents = [(e.start, e.end, e.label) for e in result.entities if e.start is not None and e.end is not None]
         return to_spans(text, ents)
 

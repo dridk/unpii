@@ -355,3 +355,56 @@ class TestPresidioSpans:
 
     def test_unmapped_label_keeps_its_name(self, to_spans):
         assert to_spans("CHU", [(0, 3, "ORGANIZATION", 0.85)]) == [(0, 3, "ORGANIZATION")]
+
+
+class TestBenchAll:
+    """`bench/bench_all.py`: statistics and rendering, without running any tool."""
+
+    @pytest.fixture(scope="class")
+    def bench_all(self):
+        import importlib.util
+        from pathlib import Path
+
+        path = Path(__file__).parents[2] / "bench" / "bench_all.py"
+        spec = importlib.util.spec_from_file_location("bench_all", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    @pytest.fixture
+    def result(self):
+        total = {"label": "TOTAL", "support": 2, "tp": 1, "fp": 1, "fn": 1,
+                 "precision": 0.5, "recall": 0.5, "f1": 0.5, "masked": 1.0}
+        return {"tool": "unpii-standard", "device": "cpu", "docs": 10, "rows": [total], "load_s": 0.01,
+                "seq": [100.0, 200.0, 300.0, 400.0, 500.0], "par": [3000.0],
+                "par_how": "mask_batch", "par_differs": None, "par_error": None}
+
+    def test_summary_is_median_and_quartiles(self, bench_all):
+        assert bench_all.summary([500.0, 100.0, 300.0, 200.0, 400.0]) == (300.0, 200.0, 400.0)
+        assert bench_all.summary([7.0]) == (7.0, 7.0, 7.0)
+        assert bench_all.summary(None) is None
+
+    def test_flatten(self, bench_all, result):
+        row = bench_all.flatten(result)
+        assert tuple(row) == bench_all.FIELDS
+        assert (row["precision"], row["masked"], row["docs"]) == (0.5, 1.0, 10)
+        assert (row["seq_median"], row["seq_q1"], row["seq_q3"]) == (300.0, 200.0, 400.0)
+        assert (row["par_median"], row["speedup"]) == (3000.0, 10.0)
+
+    def test_flatten_without_par(self, bench_all, result):
+        row = bench_all.flatten({**result, "par": None, "par_error": "RuntimeError: boom"})
+        assert row["par_median"] is None and row["speedup"] is None
+        assert row["error"] == "RuntimeError: boom"
+
+    def test_failed_tool_keeps_its_row(self, bench_all, result):
+        failed = {"tool": "presidio", "error": "No module named 'presidio_analyzer'"}
+        rows = [bench_all.flatten(result), bench_all.flatten(failed)]
+        lines = bench_all.format_comparison(rows).splitlines()
+        assert lines[0].split()[:3] == ["tool", "device", "precision"]
+        assert "300 [200–400]" in lines[2] and "x10.0" in lines[2]
+        assert lines[3].split()[:2] == ["presidio", "failed"]
+        assert "failed: No module named" in bench_all.format_notes([result, failed])
+        assert bench_all.format_comparison_csv(rows).splitlines()[2].startswith("presidio,,")
+
+    def test_every_config_has_a_builder(self, bench_all):
+        assert set(bench_all.CONFIGS) == set(bench_all.BUILDERS)
