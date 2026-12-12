@@ -338,6 +338,25 @@ class TestShortFirstNameParanoid:
     def test_masked_in_paranoid(self, text, expected):
         assert unpii.mask(text, mode="paranoid") == expected
 
+    @pytest.mark.parametrize("text,expected", [
+        ("Bob SCHUTZ", "<PERSON>"),
+        ("Léa DUPONT, interne", "<PERSON>, interne"),
+        ("vu par Tom TRUCMUCHE ce jour", "vu par <PERSON> ce jour"),
+        ("Eva-Lou TRUC-MUCHE", "<PERSON>"),
+    ])
+    def test_first_name_before_surname(self, text, expected):
+        assert unpii.mask(text, mode="paranoid") == expected
+
+    @pytest.mark.parametrize("text", [
+        "Les EXAMENS sont normaux",
+        "Pas DE lésion",
+        "EVA DOULEUR à 3",
+        "Bob HTA",
+        "Bob Schutz",
+    ])
+    def test_short_word_before_capitals_not_taken(self, text):
+        assert unpii.mask(text, mode="paranoid") == text
+
     def test_standard_unchanged(self):
         # "Eva" is kept out of names.txt (EVA = pain scale), so only paranoid masks it.
         assert unpii.mask("TRUCMUCHE Eva") == "TRUCMUCHE Eva"
@@ -485,9 +504,48 @@ class TestTitles:
         ("Mme De Vitry d'Avaucourt ne présente pas", "Mme <PERSON> ne présente pas"),
         ("M. Brito da Silva est sorti", "M. <PERSON> est sorti"),
         ("L'enfant Gabriel Bensaidane, 13 ans", "L'enfant <PERSON>, 13 ans"),
+        ("Mme A. Zzyx a été vue", "Mme <PERSON> a été vue"),
+        ("Mme A Zzyx a été vue", "Mme <PERSON> a été vue"),
+        ("Dr J P Zzyx", "Dr <PERSON>"),
+        ("M. A Zzyx est sorti", "M. <PERSON> est sorti"),
+        ("Docteure Zzyx a vu le patient", "Docteure <PERSON> a vu le patient"),
+        ("la Professeure Zzyx", "la Professeure <PERSON>"),
+        ("Mademoiselle Zzyx est sortie", "Mademoiselle <PERSON> est sortie"),
     ])
     def test_masked(self, text, expected):
         assert unpii.mask(text) == expected
+
+    @pytest.mark.parametrize("text", ["docteure zzyx", "professeure zzyx", "mademoiselle zzyx"])
+    def test_feminine_titles_in_paranoid(self, text):
+        assert "zzyx" not in unpii.mask(text, mode="paranoid")
+
+    @pytest.mark.parametrize("text,expected", [
+        ("Interne Bob SCHUTZ", "Interne <PERSON>"),
+        ("Interne SCHUTZ Bob", "Interne <PERSON>"),
+        ("Interne : Bob SCHUTZ", "Interne : <PERSON>"),
+        ("Dr Zzyx, Interne Bob Schutz", "Dr <PERSON>, Interne <PERSON>"),
+        ("vu par l'interne Bob Schutz ce jour", "vu par l'interne <PERSON> ce jour"),
+        ("Signé :\n  Interne Bob de Zzyx\n", "Signé :\n  Interne <PERSON>\n"),
+    ])
+    def test_interne_signature(self, text, expected):
+        assert unpii.mask(text) == expected
+        # Paranoid may take "Interne" as well (Titlecase MAJUSCULE), never less.
+        assert unpii.mask(text, mode="paranoid") in (expected, expected.replace("Interne <PERSON>", "<PERSON>"))
+
+    @pytest.mark.parametrize("text", [
+        "Service de Médecine Interne Hôpital Zzyx",
+        "Franck, Interne des Hôpitaux",
+        "Interne en Neurologie",
+        "Interne Présent ce jour",
+        "Interne : Oui",
+    ])
+    def test_interne_without_a_name(self, text):
+        after = text.index("Interne")
+        assert [s for s in unpii.find_spans(text) if s.category == "PERSON" and s.start > after] == []
+
+    @pytest.mark.parametrize("text", ["Mme A a été vue", "vu par le Dr B ce jour", "Dr A\nZzyx"])
+    def test_initial_without_a_name_is_not_masked(self, text):
+        assert unpii.mask(text) == text
 
     def test_name_stops_at_end_of_line(self):
         assert unpii.mask("Dr Zzyx\n\nContrôle NFS") == "Dr <PERSON>\n\nContrôle NFS"
