@@ -5,7 +5,7 @@ import json
 import pytest
 
 import unpii
-from unpii.bench import COLUMNS, format_csv, format_table, score
+from unpii.bench import COLUMNS, ERROR_COLUMNS, format_csv, format_errors_csv, format_table, score
 from unpii.cli import main
 
 TEXT = "Dr Martin au 06 12 34 56 78, email: martin@chu-brest.fr"
@@ -408,3 +408,70 @@ class TestBenchAll:
 
     def test_every_config_has_a_builder(self, bench_all):
         assert set(bench_all.CONFIGS) == set(bench_all.BUILDERS)
+
+
+# ── Errors ───────────────────────────────────────────────────────────────────
+
+def _errors(text, gold, preds, known=("PERSON", "LOCATION")):
+    errors = []
+    doc = {"text": text, "spans": [{"start": s, "end": e, "label": lab} for s, e, lab in gold]}
+    score([doc], lambda _: preds, known, errors=errors)
+    return errors
+
+
+def test_errors_missed_and_spurious():
+    text = "Vu par Martin à Brest pour un bilan"
+    errors = _errors(text, [(7, 13, "PERSON")], [(30, 35, "PERSON")])
+    assert [(e["kind"], e["reason"], e["text"]) for e in errors] == [
+        ("fn", "missed", "Martin"), ("fp", "spurious", "bilan"),
+    ]
+    assert errors[0]["doc"] == 1
+    assert errors[0]["other_label"] is None
+    assert errors[0]["context"] == "Vu par [[Martin]] à Brest pour un bilan"
+    assert set(errors[0]) == set(ERROR_COLUMNS)
+
+
+def test_errors_wrong_label():
+    errors = _errors("Vu par Martin", [(7, 13, "PERSON")], [(7, 13, "LOCATION")])
+    assert [(e["kind"], e["label"], e["reason"], e["other_label"]) for e in errors] == [
+        ("fn", "PERSON", "label", "LOCATION"), ("fp", "LOCATION", "label", "PERSON"),
+    ]
+
+
+def test_errors_boundary():
+    text = "Vu par Jean Martin Dupont de Brest"
+    errors = _errors(text, [(7, 25, "PERSON")], [(7, 11, "PERSON")])
+    assert [(e["kind"], e["reason"], e["text"], e["other_text"]) for e in errors] == [
+        ("fn", "boundary", "Jean Martin Dupont", "Jean"), ("fp", "boundary", "Jean", "Jean Martin Dupont"),
+    ]
+
+
+def test_errors_none_when_all_match():
+    assert _errors("Vu par Martin", [(7, 13, "PERSON")], [(7, 13, "PERSON")]) == []
+
+
+def test_errors_context_is_one_line():
+    errors = _errors("Nom :\nMartin\nné", [(6, 12, "PERSON")], [])
+    assert errors[0]["context"] == "Nom : [[Martin]] né"
+
+
+def test_errors_csv():
+    out = format_errors_csv(_errors("Vu par Martin", [(7, 13, "PERSON")], []))
+    assert out.splitlines() == [
+        ",".join(ERROR_COLUMNS),
+        "1,fn,PERSON,missed,7,13,Martin,,,Vu par [[Martin]]",
+    ]
+
+
+def test_cli_errors_file(tmp_path, capsys):
+    data = tmp_path / "data.jsonl"
+    data.write_text(
+        json.dumps({"text": "Vu par Zzyx", "spans": [{"start": 7, "end": 11, "label": "PERSON"}]}) + "\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "errors.csv"
+    assert main(["bench", str(data), "--errors", str(out)]) == 0
+    assert "TOTAL" in capsys.readouterr().out
+    lines = out.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == ",".join(ERROR_COLUMNS)
+    assert lines[1].startswith("1,fn,PERSON,missed,7,11,Zzyx")

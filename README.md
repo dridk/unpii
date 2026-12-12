@@ -136,12 +136,15 @@ per line, with character offsets and unpii groups as labels:
 unpii bench data.jsonl                     # one row of metrics per label
 unpii bench data.jsonl --mode paranoid --json
 unpii bench data.jsonl --csv > metrics.csv # raw rates (0-1), empty field when undefined
+unpii bench data.jsonl --errors errors.csv # every false positive and false negative, with its context
 ```
 
 ```python
 unpii.bench("data.jsonl")                  # list of dicts, one per label + TOTAL
 unpii.bench(docs, mode="paranoid")         # or an iterable of {"text", "spans"} dicts
 unpii.bench_to_dataframe("data.jsonl")     # same rows as a Polars DataFrame
+errors = []
+unpii.bench("data.jsonl", errors=errors)   # fills the list, one dict per error
 ```
 
 - `tp`, `fp`, `fn`, `precision`, `recall`, `f1`: a detection matches an annotated
@@ -150,6 +153,11 @@ unpii.bench_to_dataframe("data.jsonl")     # same rows as a Polars DataFrame
   their label. A name masked as `<LOCATION>` is a miss for `PERSON` but is masked.
 - A label the language does not declare (`OTHER`, ...) only gets `support` and
   `masked`, and detections over it are not counted as false positives.
+- `--errors` / `errors=`: one row per error (`kind` is `fp` or `fn`) with the
+  document number, the span and its `context`. `reason` tells why: `missed` or
+  `spurious` (nothing on the other side), `label` (found under another label,
+  given in `other_label`), `boundary` (same label, limits too different; the
+  other span is in `other_text`).
 
 `bench/convert_ai4privacy.py` writes this format from
 [ai4privacy/pii-masking-300k](https://huggingface.co/datasets/ai4privacy/pii-masking-300k):

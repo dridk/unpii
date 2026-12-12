@@ -20,7 +20,9 @@ from collections.abc import Iterable, Iterator
 from .unpii import find_spans, groups
 
 COLUMNS = ("label", "support", "tp", "fp", "fn", "precision", "recall", "f1", "masked")
+ERROR_COLUMNS = ("doc", "kind", "label", "reason", "start", "end", "text", "other_label", "other_text", "context")
 TOTAL = "TOTAL"
+CONTEXT = 40
 
 
 def bench(
@@ -31,6 +33,7 @@ def bench(
     ignore_groups: list[str] | None = None,
     extra: list[str] | None = None,
     iou: float = 0.5,
+    errors: list[dict] | None = None,
 ) -> list[dict]:
     """Score ``find_spans`` against annotated documents.
 
@@ -39,6 +42,8 @@ def bench(
         mode, lang, ignore_groups, extra: Passed to ``find_spans``.
         iou: Minimum intersection-over-union for a detection to match an
             annotated span of the same label.
+        errors: A list that receives one dict per false positive and false
+            negative, see :func:`score`.
 
     Returns:
         One dict per label (sorted) then a ``TOTAL`` row (micro-average), with
@@ -52,10 +57,10 @@ def bench(
             for s in find_spans(text, mode=mode, ignore_groups=ignore_groups, extra=extra, lang=lang)
         ]
 
-    return score(data, detect, groups(lang), iou=iou)
+    return score(data, detect, groups(lang), iou=iou, errors=errors)
 
 
-def score(data, detect, known, *, iou: float = 0.5) -> list[dict]:
+def score(data, detect, known, *, iou: float = 0.5, errors: list[dict] | None = None) -> list[dict]:
     """Score any detector against annotated documents.
 
     Args:
@@ -66,6 +71,16 @@ def score(data, detect, known, *, iou: float = 0.5) -> list[dict]:
             for its ``masked`` rate only.
         iou: Minimum intersection-over-union for a detection to match an
             annotated span of the same label.
+        errors: A list that receives one dict per false positive (``kind``
+            ``"fp"``) and false negative (``"fn"``), with the keys of
+            ``ERROR_COLUMNS``: ``doc`` is the 1-based document number,
+            ``text`` the span, ``context`` the span between ``[[ ]]`` with the
+            characters around it. ``reason`` is ``"label"`` when a span of
+            another label overlaps on the other side (annotation for a ``fp``,
+            detection for a ``fn``), ``"boundary"`` when a span of the same
+            label overlaps but does not match, else ``"spurious"`` (``fp``)
+            or ``"missed"`` (``fn``); ``other_label`` and ``other_text``
+            describe that overlapping span.
 
     Returns:
         Same rows as :func:`bench`, which is this function with unpii as the
@@ -77,8 +92,12 @@ def score(data, detect, known, *, iou: float = 0.5) -> list[dict]:
     def count(label: str) -> dict[str, int]:
         return counts.setdefault(label, {"support": 0, "tp": 0, "fp": 0, "fn": 0, "masked": 0})
 
-    for text, gold in _documents(data):
-        _score(gold, list(detect(text)), known, iou, count)
+    for n, (text, gold) in enumerate(_documents(data), 1):
+        report = None
+        if errors is not None:
+            def report(kind, span, others, n=n, text=text):
+                errors.append(_error(n, text, kind, span, others))
+        _score(gold, list(detect(text)), known, iou, count, report)
 
     unscored = {label for label, c in counts.items() if label not in known and c["support"]}
     rows = [_row(label, counts[label], label not in unscored) for label in sorted(counts)]
@@ -115,8 +134,17 @@ def format_csv(rows: list[dict]) -> str:
 
     Values are raw (rates between 0 and 1), an undefined value is an empty field.
     """
+    return _csv(rows, COLUMNS)
+
+
+def format_errors_csv(errors: list[dict]) -> str:
+    """Render the ``errors`` of :func:`bench` as CSV, with a header line."""
+    return _csv(errors, ERROR_COLUMNS)
+
+
+def _csv(rows: list[dict], columns) -> str:
     out = io.StringIO()
-    writer = csv.DictWriter(out, fieldnames=COLUMNS, lineterminator="\n")
+    writer = csv.DictWriter(out, fieldnames=columns, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
     return out.getvalue()
@@ -124,7 +152,7 @@ def format_csv(rows: list[dict]) -> str:
 
 # ── Scoring ──────────────────────────────────────────────────────────────────
 
-def _score(gold, preds, known, iou, count) -> None:
+def _score(gold, preds, known, iou, count, report=None) -> None:
     used: set[int] = set()
     for start, end, label in gold:
         c = count(label)
@@ -145,12 +173,40 @@ def _score(gold, preds, known, iou, count) -> None:
             c["tp"] += 1
         else:
             c["fn"] += 1
+            if report:
+                report("fn", (start, end, label), preds)
 
     unknown = [(s, e) for s, e, label in gold if label not in known]
     for i, (p_start, p_end, p_label) in enumerate(preds):
         if i in used or any(p_start < e and s < p_end for s, e in unknown):
             continue
         count(p_label)["fp"] += 1
+        if report:
+            report("fp", (p_start, p_end, p_label), gold)
+
+
+def _error(doc: int, text: str, kind: str, span, others) -> dict:
+    """One row of ``ERROR_COLUMNS``; ``others`` are the spans of the other side."""
+    start, end, label = span
+    overlaps = [o for o in others if o[0] < end and start < o[1]]
+    # The overlapping span that explains the error best: same label first, then the widest overlap.
+    other = max(
+        overlaps, default=None,
+        key=lambda o: (o[2] == label, min(end, o[1]) - max(start, o[0])),
+    )
+    if other is None:
+        reason = "spurious" if kind == "fp" else "missed"
+    else:
+        reason = "boundary" if other[2] == label else "label"
+    before = text[max(0, start - CONTEXT):start]
+    after = text[end:end + CONTEXT]
+    return {
+        "doc": doc, "kind": kind, "label": label, "reason": reason,
+        "start": start, "end": end, "text": text[start:end],
+        "other_label": other[2] if other else None,
+        "other_text": text[other[0]:other[1]] if other else None,
+        "context": " ".join(f"{before}[[{text[start:end]}]]{after}".split()),
+    }
 
 
 def _iou(a_start: int, a_end: int, b_start: int, b_end: int) -> float:
