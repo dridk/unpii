@@ -216,8 +216,12 @@ uv run --with presidio-analyzer --with "$FR_MODEL" python bench/bench_presidio.p
 `bench/bench_all.py` runs all of them on one annotated JSONL file and prints a
 single comparison: detection (the `TOTAL` row of each tool) and speed in
 documents per second, as median and quartiles over `--repeat` passes. Each tool
-is timed the fastest way it offers: with its batch API when it ships one, one
-document at a time otherwise (the `batch` column says which). It covers
+is timed the fastest way it offers, with its batch API (openai/privacy-filter
+ships none: its model and decoding are run on batches of documents), and with
+its best settings, found the same way for all: the fastest batch size among
+`BATCH_SIZES`, all the cores, and the start of the worker processes measured
+apart (`start s`) and left out of the docs/s. The notes below the table give
+the settings of each tool. It covers
 unpii (standard and paranoid), Presidio (French spaCy model), eds-pseudo (rules
 alone and hybrid), OpenMed (large French model) and openai/privacy-filter. Each
 tool runs in its own `uv run --with ...` environment, models on the GPU when
@@ -310,7 +314,7 @@ Then rebuild and run the tests (you need a [Rust toolchain](https://rustup.rs) i
 
 ```bash
 uv sync
-uv run maturin develop
+uv run maturin develop --release  # without --release: a debug build, 14 times slower
 uv run pytest tests/python/ -v
 ```
 
