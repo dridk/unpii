@@ -379,6 +379,50 @@ class TestBenchAll:
                 "rates": [100.0, 200.0, 300.0, 400.0, 500.0], "batch": True,
                 "how": "mask_batch", "batch_differs": None, "batch_error": None}
 
+    def test_logged_pass_keeps_order_and_logs_progress(self, bench_all, monkeypatch, capsys):
+        monkeypatch.setattr(bench_all, "LOG_EVERY_S", 0)
+        assert bench_all.logged_pass(str.upper, ["a", "b", "c"], "pass") == ["A", "B", "C"]
+        lines = capsys.readouterr().err.splitlines()
+        assert [line.split(",")[0] for line in lines] == ["[bench] pass: 1/3 documents", "[bench] pass: 2/3 documents"]
+
+    def test_timed_logs_each_pass(self, bench_all, capsys):
+        assert len(bench_all.timed(lambda: None, 2, 10)) == 2
+        err = capsys.readouterr().err
+        assert "[bench] timed pass 1/2..." in err and "[bench] timed pass 2/2:" in err
+
+    def test_follow_shows_progress_lines_only(self, bench_all, capsys):
+        lines, log_lines = [], []
+        bench_all.follow(["[bench] loading the tool...\n", "UserWarning: noise\n"], lines, log_lines)
+        assert len(lines) == 2 and len(log_lines) == 1 and log_lines[0].endswith(" loading the tool...")
+        err = capsys.readouterr().err
+        assert "loading the tool..." in err and "noise" not in err
+
+    def test_stop_group_stops_the_children_too(self, bench_all, tmp_path):
+        import subprocess
+        import sys
+        import time
+        from pathlib import Path
+
+        pid_file = tmp_path / "child.pid"
+        code = ("import subprocess, sys, time; "
+                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)']); "
+                f"open({str(pid_file)!r}, 'w').write(str(child.pid)); time.sleep(600)")
+        proc = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+        for _ in range(100):
+            if pid_file.exists() and pid_file.read_text():
+                break
+            time.sleep(0.05)
+        child = int(pid_file.read_text())
+        bench_all.stop_group(proc)
+        assert proc.poll() is not None
+        for _ in range(100):
+            state = Path(f"/proc/{child}/stat")
+            if not state.exists() or state.read_text().split(")")[-1].split()[0] == "Z":
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("the child of the stopped process is still running")
+
     def test_summary_is_median_and_quartiles(self, bench_all):
         assert bench_all.summary([500.0, 100.0, 300.0, 200.0, 400.0]) == (300.0, 200.0, 400.0)
         assert bench_all.summary([7.0]) == (7.0, 7.0, 7.0)

@@ -36,6 +36,16 @@ one (``device`` column), ``--device cpu`` forces the CPU.
 Each configuration runs in its own ``uv run --with ...`` process: the tools
 are not dependencies of unpii, and their own dependencies do not all fit in
 one environment. A tool that fails is reported as ``failed``, the others go on.
+With ``--timeout SECONDS`` a tool that runs longer is stopped, with its worker
+processes, and reported as ``failed`` with the step it was in: without it a
+tool that hangs is waited for, for ever (spaCy never notices that one of its
+``n_process`` workers was killed, by the kernel out of memory for instance).
+Presidio gets one process per ``PRESIDIO_GB_PER_PROCESS`` GB of available
+memory, at most ``--workers``; an explicit ``--workers`` is taken as given.
+
+Progress goes to stderr as it happens: the command of each tool, the loading
+of its model, the scored pass every ``LOG_EVERY_S`` seconds, each timed pass.
+``-o`` keeps those lines (``log``).
 With ``--installed`` the configurations run with the current Python instead,
 for a machine where ``bench/requirements.txt`` is installed (no uv needed).
 Everything runs locally.
@@ -58,10 +68,12 @@ import io
 import json
 import os
 import platform
+import signal
 import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -74,6 +86,10 @@ BATCH_SIZE = 16
 EDS_BATCH_SIZE = 32
 EDS_CPU_WORKERS_PER_GPU = 4
 STDERR_KEPT = 20_000  # characters of the stderr of a failed tool kept in the report
+# Presidio: memory of one spaCy process with fr_core_news_lg (measured: 1.7 GB), to size n_process.
+PRESIDIO_GB_PER_PROCESS = 2
+LOG_PREFIX = "[bench] "  # stderr lines of a worker that the orchestrator shows as they come
+LOG_EVERY_S = 10  # seconds between two progress lines of a pass over the documents
 
 # name → packages added with ``uv run --with``.
 CONFIGS: dict[str, list[str]] = {
@@ -136,6 +152,14 @@ def build_presidio(args) -> dict:
     lang = args.lang.lower()
     analyzer = build_analyzer(lang, SPACY_MODELS[lang])
     engine = BatchAnalyzerEngine(analyzer)
+    # Every process holds its copy of the spaCy model: more processes than the memory can hold,
+    # and the kernel kills one, which spaCy waits for, for ever.
+    processes = args.workers
+    available = available_gb()
+    if args.auto_workers and available is not None:
+        processes = max(1, min(processes, int(available // PRESIDIO_GB_PER_PROCESS)))
+    log(f"n_process={processes} ({args.workers} workers asked, "
+        f"{'?' if available is None else format(available, '.0f')} GB of memory available)")
 
     def spans(text, results):
         return to_spans(text, [(r.start, r.end, r.entity_type, r.score) for r in results])
@@ -145,13 +169,13 @@ def build_presidio(args) -> dict:
 
     def batch(texts):
         results = engine.analyze_iterator(texts, language=lang, batch_size=args.batch_size,
-                                         n_process=args.workers, score_threshold=0.0)
+                                         n_process=processes, score_threshold=0.0)
         return [spans(text, r) for text, r in zip(texts, results)]
 
     return {
         "detect": detect,
         "batch": batch,
-        "how": f"BatchAnalyzerEngine, n_process={args.workers}, batch_size={args.batch_size}",
+        "how": f"BatchAnalyzerEngine, n_process={processes}, batch_size={args.batch_size}",
         "device": "cpu",
         "model": SPACY_MODELS[lang],
     }
@@ -256,13 +280,45 @@ BUILDERS = {
 
 # ── Worker: one configuration, in its own environment ────────────────────────
 
-def timed(fn, repeat: int, n_docs: int) -> list[float]:
+def log(message: str) -> None:
+    """Progress line of a worker, on stderr: the orchestrator shows it as it comes."""
+    print(f"{LOG_PREFIX}{message}", file=sys.stderr, flush=True)
+
+
+def available_gb() -> float | None:
+    """Memory that new processes can use, in GB (Linux only)."""
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) / 2**20
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def logged_pass(detect, texts: list[str], what: str) -> list:
+    """``detect`` on every text, with a progress line every ``LOG_EVERY_S`` seconds."""
+    out = []
+    start = last = time.perf_counter()
+    for n, text in enumerate(texts, 1):
+        out.append(detect(text))
+        now = time.perf_counter()
+        if now - last >= LOG_EVERY_S and n < len(texts):
+            last = now
+            log(f"{what}: {n}/{len(texts)} documents, {n / (now - start):.1f} docs/s")
+    return out
+
+
+def timed(fn, repeat: int, n_docs: int, what: str = "timed pass") -> list[float]:
     """Documents per second of ``repeat`` calls of ``fn``."""
     rates = []
-    for _ in range(repeat):
+    for n in range(1, repeat + 1):
+        log(f"{what} {n}/{repeat}...")
         start = time.perf_counter()
         fn()
-        rates.append(n_docs / (time.perf_counter() - start))
+        elapsed = time.perf_counter() - start
+        rates.append(n_docs / elapsed)
+        log(f"{what} {n}/{repeat}: {elapsed:.1f} s, {rates[-1]:.1f} docs/s")
     return rates
 
 
@@ -300,14 +356,19 @@ def run_worker(args) -> None:
     if not texts:
         raise SystemExit(f"{args.file}: no document")
 
+    log(f"{len(texts)} documents, {sum(map(len, texts)):,} characters, the longest {max(map(len, texts)):,}")
+    log("loading the tool...")
     start = time.perf_counter()
     tool = BUILDERS[args.worker](args)
     load_s = time.perf_counter() - start
+    log(f"loaded in {load_s:.1f} s, device {tool['device']}")
 
     detect = tool["detect"]
+    log("scored pass, one document at a time...")
     start = time.perf_counter()
-    preds = [detect(text) for text in texts]  # warm-up, and the detections that are scored
+    preds = logged_pass(detect, texts, "scored pass")  # warm-up, and the detections that are scored
     first_pass_s = time.perf_counter() - start
+    log(f"scored pass: {first_pass_s:.1f} s, {len(texts) / first_pass_s:.1f} docs/s")
     found = iter(preds)
     rows = score(docs, lambda text: next(found), unpii.groups(args.lang))
 
@@ -325,17 +386,22 @@ def run_worker(args) -> None:
     batch = tool.get("batch")
     if batch:
         try:
+            log(f"batch warm-up ({tool.get('how')})...")
+            start = time.perf_counter()
             found = batch(texts)  # warm-up
+            log(f"batch warm-up: {time.perf_counter() - start:.1f} s")
             if found is not None:
                 result["batch_differs"] = sum(a != b for a, b in zip(preds, found))
-            result["rates"] = timed(lambda: batch(texts), args.repeat, len(texts))
+            result["rates"] = timed(lambda: batch(texts), args.repeat, len(texts), "timed batch pass")
             result["batch"] = True
         except Exception as e:  # timed one document at a time instead
             result["batch_error"] = f"{type(e).__name__}: {e}"
+            log(f"batch failed, {result['batch_error']}: timed one document at a time")
     if result["rates"] is None:
-        result["rates"] = timed(lambda: [detect(text) for text in texts], args.repeat, len(texts))
+        result["rates"] = timed(lambda: logged_pass(detect, texts, "timed pass"), args.repeat, len(texts))
 
     Path(args.result).write_text(json.dumps(result), encoding="utf-8")
+    log("result written")
 
 
 # ── Orchestrator ─────────────────────────────────────────────────────────────
@@ -350,11 +416,38 @@ def summary(rates: list[float] | None) -> tuple[float, float, float] | None:
     return median, q1, q3
 
 
+def stop_group(proc: subprocess.Popen) -> None:
+    """Stop a process started in its own session, with every process it started."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            continue
+        if sig == signal.SIGTERM:
+            time.sleep(0.2)  # orphaned workers get the time to end before SIGKILL
+
+
+def follow(stream, lines: list[str], log_lines: list[str]) -> None:
+    """Keep the stderr of a worker, and show its progress lines as they come."""
+    for line in stream:
+        lines.append(line)
+        if line.startswith(LOG_PREFIX):
+            message = line[len(LOG_PREFIX):].rstrip()
+            log_lines.append(f"{time.strftime('%H:%M:%S')} {message}")
+            print(f"    {log_lines[-1]}", file=sys.stderr, flush=True)
+
+
 def launch(name: str, args) -> dict:
     """Run one configuration in its own process and return its result.
 
     The process is ``uv run --with`` the packages of the configuration, or the
-    current Python with ``--installed``.
+    current Python with ``--installed``. Its progress lines are shown as they
+    come and kept in ``log``. After ``--timeout`` seconds it is stopped, with
+    its own worker processes, and the tool has failed.
     """
     root = Path(__file__).resolve().parent.parent
     with tempfile.TemporaryDirectory() as tmp:
@@ -379,15 +472,36 @@ def launch(name: str, args) -> dict:
             cmd += ["--limit", str(args.limit)]
         # rayon (unpii) and the BLAS/tokenizer pools follow --workers.
         env = {**os.environ, "RAYON_NUM_THREADS": str(args.workers), "TOKENIZERS_PARALLELISM": "false"}
+        print(f"    {time.strftime('%H:%M:%S')} {' '.join(cmd[:cmd.index(str(Path(__file__).resolve()))])} "
+              f"bench_all.py --worker {name}", file=sys.stderr, flush=True)
         try:
-            proc = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True)
+            # Its own session: the tool and the workers it starts are stopped together.
+            proc = subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
         except FileNotFoundError:
             raise SystemExit("uv is not installed: https://docs.astral.sh/uv/") from None
+        stderr: list[str] = []
+        log_lines: list[str] = []
+        reader = threading.Thread(target=follow, args=(proc.stderr, stderr, log_lines), daemon=True)
+        reader.start()
+        timed_out = False
+        try:
+            proc.wait(timeout=args.timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+        finally:  # also on Ctrl-C, and for the workers that outlive a tool
+            stop_group(proc)
+        reader.join(timeout=5)
+        kept = "".join(stderr)[-STDERR_KEPT:]
+        if timed_out:
+            last = log_lines[-1] if log_lines else "nothing logged: still installing or importing"
+            return {"tool": name, "error": f"stopped after {args.timeout:.0f} s (--timeout), last step: {last}",
+                    "stderr": kept, "log": log_lines}
         if proc.returncode != 0 or not out.exists():
-            lines = [line for line in proc.stderr.strip().splitlines() if line.strip()]
-            return {"tool": name, "error": lines[-1] if lines else f"exit code {proc.returncode}",
-                    "stderr": proc.stderr[-STDERR_KEPT:]}
-        return json.loads(out.read_text(encoding="utf-8"))
+            lines = [line for line in stderr if line.strip() and not line.startswith(LOG_PREFIX)]
+            return {"tool": name, "error": lines[-1].strip() if lines else f"exit code {proc.returncode}",
+                    "stderr": kept, "log": log_lines}
+        return {**json.loads(out.read_text(encoding="utf-8")), "log": log_lines}
 
 
 # ── Report (-o) ──────────────────────────────────────────────────────────────
@@ -563,6 +677,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--device", default=None, help="torch device of the models (default: cuda if available, else cpu)")
     parser.add_argument("--lang", default="fr", help="language (default: fr)")
     parser.add_argument("--limit", type=int, default=None, help="only the first N documents")
+    parser.add_argument("--timeout", type=float, default=None, metavar="SECONDS",
+                        help="stop a tool that runs longer, and report it as failed (default: no limit)")
     parser.add_argument("--detail", action="store_true", help="also print the table per label of each tool")
     parser.add_argument("--installed", action="store_true",
                         help="run the tools with the current Python, where bench/requirements.txt "
@@ -578,6 +694,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.repeat < 1 or (args.workers or 1) < 1 or (args.batch_size or 1) < 1:
         parser.error("--repeat, --workers and --batch-size must be at least 1")
+    if args.timeout is not None and args.timeout <= 0:
+        parser.error("--timeout must be positive")
     # The builders of edsnlp size themselves when the option is not given.
     args.auto_workers, args.auto_batch_size = args.workers is None, args.batch_size is None
     args.workers = args.workers or os.cpu_count() or 1
@@ -601,7 +719,7 @@ def main(argv: list[str] | None = None) -> None:
             "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "finished": None,
             "options": {"tools": names, "repeat": args.repeat, "lang": args.lang, "limit": args.limit,
-                        "device": args.device, "installed": args.installed,
+                        "timeout": args.timeout, "device": args.device, "installed": args.installed,
                         "workers": None if args.auto_workers else args.workers,
                         "batch_size": None if args.auto_batch_size else args.batch_size,
                         "default_workers": args.workers, "default_batch_size": args.batch_size,
@@ -615,11 +733,12 @@ def main(argv: list[str] | None = None) -> None:
         }
         write_report(args.output, report)  # fails now, not after hours, when the path is wrong
     for n, name in enumerate(names, 1):
-        print(f"[{n}/{len(names)}] {name}...", end="", file=sys.stderr, flush=True)
+        print(f"[{n}/{len(names)}] {name}", file=sys.stderr, flush=True)
         start = time.perf_counter()
         result = launch(name, args)
         result["elapsed_s"] = time.perf_counter() - start
-        print(f" {'failed' if result.get('error') else 'done'} in {result['elapsed_s']:.0f} s", file=sys.stderr)
+        print(f"[{n}/{len(names)}] {name}: {'failed' if result.get('error') else 'done'} "
+              f"in {result['elapsed_s']:.0f} s", file=sys.stderr, flush=True)
         results.append(result)
         if report:
             report["summary"] = [flatten(r) for r in results]
