@@ -454,6 +454,62 @@ class TestBenchAll:
         assert "failed: No module named" in bench_all.format_notes([result, failed])
         assert bench_all.format_comparison_csv(rows).splitlines()[2].startswith("presidio,,")
 
+    def test_start_of_the_workers_is_shown_and_noted(self, bench_all, result):
+        result = {**result, "start_s": 2.5, "batch_size": 64}
+        row = bench_all.flatten(result)
+        assert (row["start_s"], row["batch_size"]) == (2.5, 64)
+        lines = bench_all.format_comparison([row]).splitlines()
+        assert "start s" in lines[0] and "2.5" in lines[2].split()
+        assert "start of the workers (2.5 s) not in docs/s" in bench_all.format_notes([result])
+
+    def test_without_start(self, bench_all):
+        assert bench_all.without_start(10.0, 100, 5.0) == 20.0  # 10 s, 5 of them to start
+        assert bench_all.without_start(10.0, 100, None) == 10.0
+        assert bench_all.without_start(10.0, 100, 12.0) == 10.0  # start longer than the pass: left as is
+
+    def test_best_batch_size_keeps_the_fastest(self, bench_all, monkeypatch):
+        import argparse
+
+        clock = iter(range(1000))
+        monkeypatch.setattr(bench_all.time, "perf_counter", lambda: float(next(clock)))
+        calls = []
+
+        def batch(texts, size):
+            calls.append(size)
+            if size == 32:
+                raise MemoryError("out of memory")
+            if size == 16:
+                next(clock)  # twice as slow as 8
+
+        tool = {"batch": batch, "batch_sizes": (8, 16, 32, 64)}
+        result = {}
+        args = argparse.Namespace(batch_size=None)
+        assert bench_all.best_batch_size(tool, ["a", "b"], args, result) == 8
+        assert calls == [8, 8, 16, 32]  # warm-up, then each size up to the one that fails
+        assert result["batch_size"] == 8 and list(result["batch_size_rates"]) == [8, 16]
+
+    def test_start_of_workers(self, bench_all, monkeypatch):
+        clock = iter(range(0, 1000, 3))
+        monkeypatch.setattr(bench_all.time, "perf_counter", lambda: float(next(clock)))
+        calls = []
+        tool = {"batch": lambda texts, size: calls.append((texts, size)), "starts_workers": True}
+        assert bench_all.start_of_workers(tool, ["", "a", "b"], 8) == 3.0
+        assert calls == [(["a"], 8)] * (1 + bench_all.START_REPEAT)  # one document, not an empty one
+        assert bench_all.start_of_workers({"batch": None}, ["a"], 8) is None
+
+    def test_best_batch_size_given_or_none(self, bench_all):
+        import argparse
+
+        tool = {"batch": None, "batch_sizes": (8, 16)}
+        assert bench_all.best_batch_size(tool, ["a"], argparse.Namespace(batch_size=4), {}) == 4
+        assert bench_all.best_batch_size({"batch": None}, ["a"], argparse.Namespace(batch_size=4), {}) is None
+
+    def test_eds_gpu_sizing(self, bench_all):
+        assert bench_all.eds_gpu_sizing(12) == (2, 32)    # RTX 3060
+        assert bench_all.eds_gpu_sizing(32) == (4, 32)    # V100
+        assert bench_all.eds_gpu_sizing(80) == (8, 128)   # A100
+        assert bench_all.eds_gpu_sizing(141) == (8, 256)  # H200
+
     def test_every_config_has_a_builder(self, bench_all):
         assert set(bench_all.CONFIGS) == set(bench_all.BUILDERS)
 

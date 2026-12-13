@@ -32,10 +32,13 @@ import json
 from annotate_privacy_filter import MODEL, decode, viterbi
 
 
-def load(model_name: str, device: str | None):
-    """Load the model and return a ``detect(text) -> [(start, end, label)]`` function."""
+def load_model(model_name: str, device: str | None):
+    """Load the model and return ``detect(text) -> [(start, end, label)]`` and
+    ``detect_batch(texts, batch_size) -> [[(start, end, label)]]``."""
     import torch
     from transformers import AutoModelForTokenClassification, AutoTokenizer
+
+    from annotate_privacy_filter import viterbi_batch
 
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     tokenizer = AutoTokenizer.from_pretrained(model_name)
@@ -51,7 +54,31 @@ def load(model_name: str, device: str | None):
             logits = model(**enc.to(device)).logits[0]
         return [(s["start"], s["end"], s["label"]) for s in decode(text, offsets, viterbi(logits, id2label))]
 
-    return detect
+    def detect_batch(texts: list[str], batch_size: int) -> list[list[tuple[int, int, str]]]:
+        """The same detections, the model and the decoding run on ``batch_size`` documents at a time."""
+        out: list[list[tuple[int, int, str]]] = [[] for _ in texts]
+        # Documents of close lengths together: less padding.
+        filled = sorted((i for i, text in enumerate(texts) if text.strip()), key=lambda i: len(texts[i]))
+        for n in range(0, len(filled), batch_size):
+            ids = filled[n:n + batch_size]
+            chunk = [texts[i] for i in ids]
+            enc = tokenizer(chunk, return_offsets_mapping=True, return_tensors="pt", padding=True,
+                            padding_side="right")
+            offsets = enc.pop("offset_mapping").tolist()
+            lengths = enc["attention_mask"].sum(-1).tolist()
+            with torch.no_grad():
+                logits = model(**enc.to(device)).logits
+            for i, text, offs, tags in zip(ids, chunk, offsets, viterbi_batch(logits, lengths, id2label)):
+                spans = decode(text, [(start, end) for start, end in offs[:len(tags)]], tags)
+                out[i] = [(s["start"], s["end"], s["label"]) for s in spans]
+        return out
+
+    return detect, detect_batch
+
+
+def load(model_name: str, device: str | None):
+    """Load the model and return a ``detect(text) -> [(start, end, label)]`` function."""
+    return load_model(model_name, device)[0]
 
 
 def main() -> None:

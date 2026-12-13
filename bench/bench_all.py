@@ -22,14 +22,26 @@ times after a warm-up pass: median and quartiles. Each tool is timed once, the
 fastest way it offers: with the batch API that it ships (``batch`` column:
 ``yes``, detailed below the table): ``mask_batch`` for unpii, ``n_process``
 for Presidio, the multiprocessing backend of edsnlp, ``BatchProcessor`` for
-OpenMed. Every batch API gets the same batch size (``BATCH_SIZE``,
-``--batch-size``). The CPU workers of edsnlp are sized as its documentation
-asks (https://aphp.github.io/eds-pseudo/main/inference/):
-``EDS_CPU_WORKERS_PER_GPU`` CPU workers beside the GPU worker, and never more
-processes than cores minus one; ``--workers`` overrides it. The start of the worker processes is part of
-every pass, as it is in real use. A tool without a batch API
-(openai/privacy-filter with its constrained decoding), or whose batch API
-fails, is timed one document at a time (``batch``: ``no``).
+OpenMed; openai/privacy-filter ships none, its model and its constrained
+decoding are run on batches of documents (``bench_openai.py``). A tool whose
+batch run fails is timed one document at a time (``batch``: ``no``).
+
+Every tool is given its best settings, found the same way for all:
+- batch size: each of ``BATCH_SIZES`` is timed on the first ``SWEEP_DOCS``
+  documents and the fastest is kept (a size that fails, out of GPU memory for
+  instance, ends the search); ``--batch-size`` sets it for every tool instead.
+- workers: all the cores (``--workers``). edsnlp is sized as its documentation
+  asks (https://aphp.github.io/eds-pseudo/main/inference/): never more
+  processes than cores minus one, and beside a GPU the CPU workers and the
+  largest batch that its table gives for the memory of that GPU
+  (``eds_gpu_sizing``).
+- the start of the worker processes (Presidio, edsnlp start them at every
+  call) is measured apart on one document (``start s``) and taken out of every
+  pass: it does not grow with the number of documents.
+- models run on the GPU when there is one, and nothing is set in the
+  environment of a tool that would slow it down (``TOKENIZERS_PARALLELISM`` is
+  turned off only for edsnlp, whose workers are other processes).
+
 Model loading is timed apart (``load s``). Models run on the GPU when there is
 one (``device`` column), ``--device cpu`` forces the CPU.
 
@@ -81,9 +93,12 @@ SPACY_FR = ("fr_core_news_lg @ https://github.com/explosion/spacy-models/release
             "fr_core_news_lg-3.8.0/fr_core_news_lg-3.8.0-py3-none-any.whl")
 OPENMED_MODEL = "OpenMed/OpenMed-PII-French-SuperClinical-Large-434M-v1"
 OPENMED_THRESHOLD = 0.5
-BATCH_SIZE = 32  # documents per batch, the same for every tool with a batch API
-# edsnlp: a GPU is fed by a few CPU workers only (its inference page).
-EDS_CPU_WORKERS_PER_GPU = 4
+OPENMED_MAX_BATCH_SIZE = 100  # openmed refuses a larger one (validate_batch_size)
+# Documents per batch: the fastest is kept, for each tool. Up to what a GPU of 141 GB (H200) can take;
+# a smaller GPU ends the search at the first size that does not fit.
+BATCH_SIZES = (8, 16, 32, 64, 128, 256, 512)
+SWEEP_DOCS = 256  # documents on which each batch size is timed
+START_REPEAT = 3  # measures of the start of the worker processes (median)
 STDERR_KEPT = 20_000  # characters of the stderr of a failed tool kept in the report
 # Presidio: memory of one spaCy process with fr_core_news_lg (measured: 1.7 GB), to size n_process.
 PRESIDIO_GB_PER_PROCESS = 2
@@ -101,8 +116,8 @@ CONFIGS: dict[str, list[str]] = {
     "openai": ["transformers>=5.6", "torch"],
 }
 
-FIELDS = ("tool", "device", "docs", "precision", "recall", "f1", "masked", "load_s",
-          "batch", "docs_s_median", "docs_s_q1", "docs_s_q3", "error")
+FIELDS = ("tool", "device", "docs", "precision", "recall", "f1", "masked", "load_s", "start_s",
+          "batch", "batch_size", "docs_s_median", "docs_s_q1", "docs_s_q3", "error")
 
 
 # name → distributions whose version goes in the report (those installed).
@@ -119,9 +134,11 @@ PACKAGES: dict[str, list[str]] = {
 
 # ── Tools ────────────────────────────────────────────────────────────────────
 # A builder returns a dict:
-#   detect(text) -> [(start, end, label)]     one document: scored, and timed when there is no batch
-#   batch(texts) -> [[(start, end, label)]]   optional: the batch API, timed (None when it returns no spans)
+#   detect(text) -> [(start, end, label)]     one document: scored, and timed when the batch run fails
+#   batch(texts, batch_size) -> [[(start, end, label)]]   the batch run, timed (None when it returns no spans)
 #   how                                       what ``batch`` is, printed below the table
+#   batch_sizes                               the sizes to try, when ``batch`` has a batch size
+#   starts_workers                            ``batch`` starts worker processes at every call
 #   device                                    "cpu" or "cuda"
 
 def build_unpii(mode: str, args) -> dict:
@@ -132,7 +149,7 @@ def build_unpii(mode: str, args) -> dict:
     def detect(text):
         return [(s.start, s.end, s.category) for s in unpii.find_spans(text, mode=mode, lang=lang)]
 
-    def batch(texts):
+    def batch(texts, batch_size):
         unpii.mask_batch(texts, mode=mode, lang=lang)
 
     return {
@@ -166,15 +183,17 @@ def build_presidio(args) -> dict:
     def detect(text):
         return spans(text, analyzer.analyze(text, language=lang, score_threshold=0.0))
 
-    def batch(texts):
-        results = engine.analyze_iterator(texts, language=lang, batch_size=args.batch_size,
+    def batch(texts, batch_size):
+        results = engine.analyze_iterator(texts, language=lang, batch_size=batch_size,
                                          n_process=processes, score_threshold=0.0)
         return [spans(text, r) for text, r in zip(texts, results)]
 
     return {
         "detect": detect,
         "batch": batch,
-        "how": f"BatchAnalyzerEngine, n_process={processes}, batch_size={args.batch_size}",
+        "how": f"BatchAnalyzerEngine, n_process={processes}",
+        "batch_sizes": BATCH_SIZES,
+        "starts_workers": True,
         "device": "cpu",
         "model": SPACY_MODELS[lang],
     }
@@ -184,6 +203,19 @@ def eds_ents(doc) -> list[tuple[int, int, str]]:
     """Entities of a Doc as plain tuples. Runs in the workers of the batch measure:
     sending the Doc itself back to the parent costs more than the detection."""
     return [(e.start_char, e.end_char, e.label_) for e in doc.ents]
+
+
+def eds_gpu_sizing(gpu_gb: float) -> tuple[int, int]:
+    """``(CPU workers per GPU, largest batch size)`` for a GPU of ``gpu_gb`` GB: the table of the
+    inference page of eds-pseudo (24 GB: 1-2 workers, batches < 32; 32 GB: 3-4, < 48; 80 GB: 6-8, < 128).
+    Beyond its table (H200, 141 GB), the workers of the largest GPU it lists and one more batch size."""
+    if gpu_gb <= 26:
+        return 2, 32
+    if gpu_gb <= 48:
+        return 4, 32
+    if gpu_gb <= 100:
+        return 8, 128
+    return 8, 256
 
 
 def build_eds(engine: str, args) -> dict:
@@ -203,9 +235,13 @@ def build_eds(engine: str, args) -> dict:
     # number of cores, and a GPU is fed by a few CPU workers only. An explicit option wins.
     cores = os.cpu_count() or 1
     workers = args.workers
+    sizes = BATCH_SIZES
+    if cuda:
+        per_gpu, largest = eds_gpu_sizing(torch.cuda.get_device_properties(0).total_memory / 2**30)
+        sizes = tuple(size for size in BATCH_SIZES if size <= largest)
     if args.auto_workers:
-        workers = max(1, min(EDS_CPU_WORKERS_PER_GPU, cores - 2) if cuda else cores - 1)
-    processing = {"backend": "multiprocessing", "num_cpu_workers": workers, "batch_size": args.batch_size,
+        workers = max(1, min(per_gpu, cores - 2) if cuda else cores - 1)
+    processing = {"backend": "multiprocessing", "num_cpu_workers": workers,
                   "deterministic": True}  # keeps the order of the documents
     how = f"multiprocessing backend, {workers} CPU workers"
     if cuda:
@@ -213,11 +249,11 @@ def build_eds(engine: str, args) -> dict:
         processing.update(num_gpu_workers=1, process_start_method="spawn")
         how += " + 1 GPU worker"
 
-    def batch(texts):
-        ents = nlp.pipe(texts).map(eds_ents).set_processing(**processing)
+    def batch(texts, batch_size):
+        ents = nlp.pipe(texts).map(eds_ents).set_processing(**processing, batch_size=batch_size)
         return [to_spans(text, found) for text, found in zip(texts, ents)]
 
-    return {"detect": detect, "batch": batch, "how": f"{how}, batch_size={args.batch_size}",
+    return {"detect": detect, "batch": batch, "how": how, "batch_sizes": sizes, "starts_workers": True,
             "device": "cuda" if cuda else "cpu", "model": None if engine == "rules" else MODEL}
 
 
@@ -232,16 +268,21 @@ def build_openmed(args) -> dict:
     config = OpenMedConfig(device=device)
     loader = ModelLoader(config)  # one copy of the model for the scored pass and the batch
     detect = load(args.lang, OPENMED_MODEL, OPENMED_THRESHOLD, device, refused, loader)
-    processor = BatchProcessor(
-        model_name=OPENMED_MODEL, operation="extract_pii", batch_size=args.batch_size,
-        config=config, loader=loader, confidence_threshold=OPENMED_THRESHOLD,
-        continue_on_error=True, lang=args.lang, use_smart_merging=True,
-    )
+    processors = {}  # batch size → BatchProcessor, on the one copy of the model
 
-    def batch(texts):
+    def batch(texts, batch_size):
+        if batch_size not in processors:
+            processors[batch_size] = BatchProcessor(
+                model_name=OPENMED_MODEL, operation="extract_pii", batch_size=batch_size,
+                config=config, loader=loader, confidence_threshold=OPENMED_THRESHOLD,
+                continue_on_error=True, lang=args.lang, use_smart_merging=True,
+            )
         filled = [i for i, text in enumerate(texts) if text.strip()]  # extract_pii rejects an empty text
         out = [[] for _ in texts]
-        items = processor.process_texts([texts[i] for i in filled]).items
+        items = processors[batch_size].process_texts([texts[i] for i in filled]).items
+        failed = [item.error for item in items if item.error]
+        if len(failed) > len(refused):  # more than the texts it refuses: the batch itself failed (GPU memory)
+            raise RuntimeError(f"{len(failed)} documents failed: {str(failed[0])[:200]}")
         for i, item in zip(filled, items):
             if item.error or item.result is None:  # refused text: no detection, as in detect
                 continue
@@ -250,19 +291,24 @@ def build_openmed(args) -> dict:
             out[i] = to_spans(texts[i], ents)
         return out
 
-    return {"detect": detect, "batch": batch, "refused": refused,
-            "how": f"BatchProcessor(extract_pii), batch_size={args.batch_size}", "device": device,
-            "model": OPENMED_MODEL}
+    # BatchProcessor runs the documents one after the other (openmed 4.0): its batch size groups the
+    # chunks of one document, and hardly changes the speed.
+    sizes = tuple(size for size in BATCH_SIZES if size <= OPENMED_MAX_BATCH_SIZE)
+    return {"detect": detect, "batch": batch, "refused": refused, "batch_sizes": sizes,
+            "how": "BatchProcessor(extract_pii)", "device": device, "model": OPENMED_MODEL}
 
 
 def build_openai(args) -> dict:
     from annotate_privacy_filter import MODEL
-    from bench_openai import load
+    from bench_openai import load_model
 
     import torch
 
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
-    return {"detect": load(MODEL, device), "device": device, "model": MODEL}  # no batch API: its decoding is per document
+    detect, detect_batch = load_model(MODEL, device)
+    # No batch API of its own: the model and the constrained decoding on batches of documents.
+    return {"detect": detect, "batch": detect_batch, "batch_sizes": BATCH_SIZES,
+            "how": "model and decoding on batches of documents", "device": device, "model": MODEL}
 
 
 BUILDERS = {
@@ -344,6 +390,64 @@ def torch_gpu(device: str) -> str | None:
         return None
 
 
+def without_start(rate: float, n_docs: int, start_s: float | None) -> float:
+    """Documents per second of a pass, the start of the worker processes taken out of it."""
+    elapsed = n_docs / rate
+    if not start_s or start_s >= elapsed:  # a pass shorter than the start: nothing to take out of it
+        return rate
+    return n_docs / (elapsed - start_s)
+
+
+def release_gpu() -> None:
+    """Free the GPU memory that a failed batch left cached."""
+    torch = sys.modules.get("torch")
+    if torch is not None and torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def start_of_workers(tool: dict, texts: list[str], size: int | None) -> float | None:
+    """Seconds that the batch run takes to start its worker processes, for a tool that starts them
+    at every call: the batch run on one document. It does not depend on the number of documents."""
+    if not tool.get("starts_workers"):
+        return None
+    one = [next((text for text in texts if text.strip()), texts[0])]
+    tool["batch"](one, size)  # warm-up
+    rates = timed(lambda: tool["batch"](one, size), START_REPEAT, 1, "start of the workers")
+    start_s = statistics.median(1 / rate for rate in rates)
+    log(f"start of the workers: {start_s:.1f} s, taken out of the timed passes")
+    return start_s
+
+
+def best_batch_size(tool: dict, texts: list[str], args, result: dict) -> int | None:
+    """The batch size of the batch run: ``--batch-size``, else the fastest of the sizes of the tool
+    on the first ``SWEEP_DOCS`` documents, the start of the workers (``result["start_s"]``) taken
+    out. ``None`` for a tool without a batch size."""
+    sizes = tool.get("batch_sizes")
+    if not sizes:
+        return None
+    if args.batch_size:
+        result["batch_size"] = args.batch_size
+        return args.batch_size
+    sample = texts[:SWEEP_DOCS]
+    log(f"batch sizes {', '.join(map(str, sizes))} on {len(sample)} documents...")
+    tool["batch"](sample, sizes[0])  # warm-up
+    rates: dict[int, float] = {}
+    for size in sizes:
+        try:
+            rate = timed(lambda: tool["batch"](sample, size), 1, len(sample), f"batch_size={size}")[0]
+            rates[size] = without_start(rate, len(sample), result.get("start_s"))
+        except Exception as e:  # out of GPU memory, most often: a larger size would fail too
+            log(f"batch_size={size} failed, {type(e).__name__}: {str(e)[:200]}")
+            release_gpu()
+            if not rates:
+                raise
+            break
+    result["batch_size_rates"] = rates
+    result["batch_size"] = max(rates, key=rates.get)
+    log(f"batch_size={result['batch_size']} is the fastest")
+    return result["batch_size"]
+
+
 def run_worker(args) -> None:
     import unpii
     from unpii.bench import _documents, score
@@ -374,23 +478,35 @@ def run_worker(args) -> None:
     result = {
         "refused": refused, "tool": args.worker, "device": tool["device"], "docs": len(texts), "rows": rows, "load_s": load_s,
         "rates": None, "batch": False, "how": tool.get("how"), "batch_differs": None, "batch_error": None,
+        # The batch run: its batch size and the docs/s of each size tried, the start of its worker
+        # processes, and the passes with that start (``rates`` is without it).
+        "batch_size": None, "batch_size_rates": None, "start_s": None, "rates_with_start": None,
         # For the report (-o): the scored pass, one document at a time and not warmed up.
         "first_pass_s": first_pass_s, "model": tool.get("model"),
         "python": platform.python_version(), "versions": versions(["unpii", *PACKAGES[args.worker]]),
         "torch_gpu": torch_gpu(tool["device"]),
     }
 
-    # One speed measure: the batch API when the tool has one, else one document at a time.
+    # One speed measure: the batch run of the tool, else one document at a time.
     batch = tool.get("batch")
     if batch:
         try:
-            log(f"batch warm-up ({tool.get('how')})...")
+            sizes = tool.get("batch_sizes")
+            result["start_s"] = start_of_workers(tool, texts, (args.batch_size or sizes[0]) if sizes else None)
+            size = best_batch_size(tool, texts, args, result)
+            how = tool["how"] if size is None else f"{tool['how']}, batch_size={size}"
+            if len(result["batch_size_rates"] or ()) > 1:
+                how += f" (the fastest of {', '.join(map(str, result['batch_size_rates']))})"
+            result["how"] = how
+            log(f"batch warm-up ({how})...")
             start = time.perf_counter()
-            found = batch(texts)  # warm-up
+            found = batch(texts, size)  # warm-up
             log(f"batch warm-up: {time.perf_counter() - start:.1f} s")
             if found is not None:
                 result["batch_differs"] = sum(a != b for a, b in zip(preds, found))
-            result["rates"] = timed(lambda: batch(texts), args.repeat, len(texts), "timed batch pass")
+            whole = timed(lambda: batch(texts, size), args.repeat, len(texts), "timed batch pass")
+            result["rates_with_start"] = whole
+            result["rates"] = [without_start(rate, len(texts), result["start_s"]) for rate in whole]
             result["batch"] = True
         except Exception as e:  # timed one document at a time instead
             result["batch_error"] = f"{type(e).__name__}: {e}"
@@ -462,13 +578,17 @@ def launch(name: str, args) -> dict:
                 "--lang", args.lang]
         if not args.auto_workers:
             cmd += ["--workers", str(args.workers)]
-        cmd += ["--batch-size", str(args.batch_size)]
+        if args.batch_size:
+            cmd += ["--batch-size", str(args.batch_size)]
         if args.device:
             cmd += ["--device", args.device]
         if args.limit is not None:
             cmd += ["--limit", str(args.limit)]
-        # rayon (unpii) and the BLAS/tokenizer pools follow --workers.
-        env = {**os.environ, "RAYON_NUM_THREADS": str(args.workers), "TOKENIZERS_PARALLELISM": "false"}
+        # rayon (unpii) follows --workers. The tokenizers keep their threads, except in edsnlp:
+        # its workers are other processes, which already take the cores.
+        env = {**os.environ, "RAYON_NUM_THREADS": str(args.workers)}
+        if name.startswith("eds-"):
+            env["TOKENIZERS_PARALLELISM"] = "false"
         print(f"    {time.strftime('%H:%M:%S')} {' '.join(cmd[:cmd.index(str(Path(__file__).resolve()))])} "
               f"bench_all.py --worker {name}", file=sys.stderr, flush=True)
         try:
@@ -590,6 +710,7 @@ def flatten(result: dict) -> dict:
         return row
     total = result["rows"][-1]
     row.update(device=result["device"], docs=result["docs"], load_s=result["load_s"],
+               start_s=result.get("start_s"), batch_size=result.get("batch_size"),
                **{key: total[key] for key in ("precision", "recall", "f1", "masked")})
     row["batch"] = "yes" if result["batch"] else "no"
     row["docs_s_median"], row["docs_s_q1"], row["docs_s_q3"] = summary(result["rates"])
@@ -610,16 +731,17 @@ def format_comparison(rows: list[dict]) -> str:
     def pct(value):
         return "-" if value is None else f"{value:.1%}"
 
-    header = ["tool", "device", "precision", "recall", "f1", "masked", "load s",
+    header = ["tool", "device", "precision", "recall", "f1", "masked", "load s", "start s",
               "batch", "docs/s [Q1–Q3]"]
     table = [header]
     for row in rows:
         if row["device"] is None:
-            table.append([row["tool"], "failed"] + ["-"] * 7)
+            table.append([row["tool"], "failed"] + ["-"] * 8)
             continue
         table.append([
             row["tool"], row["device"], pct(row["precision"]), pct(row["recall"]), pct(row["f1"]),
-            pct(row["masked"]), f"{row['load_s']:.1f}", row["batch"], _speed(row),
+            pct(row["masked"]), f"{row['load_s']:.1f}",
+            "-" if row["start_s"] is None else f"{row['start_s']:.1f}", row["batch"], _speed(row),
         ])
     widths = [max(len(line[i]) for line in table) for i in range(len(header))]
     lines = []
@@ -644,6 +766,8 @@ def format_notes(results: list[dict]) -> str:
                 note = f"{r['how']}: failed, {r['batch_error']}; timed one document at a time"
             else:
                 note = r.get("how") or "no batch API: one document at a time"
+                if r.get("start_s") is not None:
+                    note += f"; start of the workers ({r['start_s']:.1f} s) not in docs/s"
             if r.get("refused"):
                 note += f" ({r['refused']} documents refused by the tool: no detection)"
             if r.get("batch_differs"):
@@ -668,9 +792,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--repeat", type=int, default=5, help="timed passes over the file (default: 5)")
     parser.add_argument("--workers", type=int, default=None,
                         help="threads or processes of the batch API (default: all cores; "
-                             f"edsnlp: all but one, {EDS_CPU_WORKERS_PER_GPU} beside a GPU)")
+                             "edsnlp: all but one, a few beside a GPU)")
     parser.add_argument("--batch-size", type=int, default=None,
-                        help=f"documents per batch of the batch API, for every tool (default: {BATCH_SIZE})")
+                        help="documents per batch, for every tool (default: for each tool, the fastest of "
+                             f"{', '.join(map(str, BATCH_SIZES))})")
     parser.add_argument("--device", default=None, help="torch device of the models (default: cuda if available, else cpu)")
     parser.add_argument("--lang", default="fr", help="language (default: fr)")
     parser.add_argument("--limit", type=int, default=None, help="only the first N documents")
@@ -696,7 +821,6 @@ def main(argv: list[str] | None = None) -> None:
     # The builders of edsnlp size themselves when the option is not given.
     args.auto_workers = args.workers is None
     args.workers = args.workers or os.cpu_count() or 1
-    args.batch_size = args.batch_size or BATCH_SIZE
 
     if args.worker:
         run_worker(args)
@@ -719,7 +843,7 @@ def main(argv: list[str] | None = None) -> None:
                         "timeout": args.timeout, "device": args.device, "installed": args.installed,
                         "workers": None if args.auto_workers else args.workers,
                         "batch_size": args.batch_size, "default_workers": args.workers,
-                        "eds_cpu_workers_per_gpu": EDS_CPU_WORKERS_PER_GPU,
+                        "batch_sizes": list(BATCH_SIZES), "sweep_docs": SWEEP_DOCS,
                         "openmed_threshold": OPENMED_THRESHOLD},
             "unpii": unpii_info(),
             "machine": machine_info(),
@@ -756,7 +880,8 @@ def main(argv: list[str] | None = None) -> None:
 
     docs = next((r["docs"] for r in results if not r.get("error")), "?")
     print(f"\n{args.file}: {docs} documents, {args.repeat} timed passes, "
-          f"{args.workers} workers (edsnlp: see batch below), batches of {args.batch_size}\n")
+          f"{args.workers} workers (edsnlp: see batch below), "
+          + (f"batches of {args.batch_size}" if args.batch_size else "the fastest batch size of each tool") + "\n")
     print(format_comparison(rows))
     print(format_notes(results), end="")
     if args.detail:

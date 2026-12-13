@@ -73,6 +73,15 @@ def viterbi(logits, id2label: dict[int, str]) -> list[str]:
     account number, "22 33" as a phone). Here ``B-x``/``I-x`` can only be
     followed by ``I-x``/``E-x``, and a sequence cannot end inside an entity.
     """
+    return viterbi_batch(logits[None], [logits.shape[0]], id2label)[0]
+
+
+def viterbi_batch(logits, lengths: list[int], id2label: dict[int, str]) -> list[list[str]]:
+    """``viterbi`` on ``[documents, tokens, classes]`` logits padded on the right.
+
+    ``lengths`` gives the tokens of each document. One step per token position
+    for the whole batch, instead of one per token of every document.
+    """
     import torch
 
     labels = [id2label[i] for i in range(len(id2label))]
@@ -93,16 +102,21 @@ def viterbi(logits, id2label: dict[int, str]) -> list[str]:
     stop = torch.tensor([banned if open_ else 0.0 for open_ in inside], device=logits.device)
 
     emit = logits.float().log_softmax(-1)
-    score = start + emit[0]
+    last = torch.tensor(lengths, device=logits.device) - 1  # position of the last token of each document
+    score = start + emit[:, 0]
     back = []
-    for t in range(1, emit.shape[0]):
-        best, arg = (score[:, None] + trans).max(0)
-        score = best + emit[t]
+    for t in range(1, emit.shape[1]):
+        best, arg = (score[:, :, None] + trans).max(1)
+        score = torch.where((t <= last)[:, None], best + emit[:, t], score)  # a finished document keeps its score
         back.append(arg)
-    path = [int((score + stop).argmax())]
-    for arg in reversed(back):
-        path.append(int(arg[path[-1]]))
-    return [labels[i] for i in reversed(path)]
+    current = (score + stop).argmax(-1)
+    rows = torch.arange(emit.shape[0], device=logits.device)
+    path = torch.zeros(emit.shape[:2], dtype=torch.long, device=logits.device)
+    for t in range(emit.shape[1] - 1, -1, -1):
+        path[:, t] = current
+        if t:
+            current = torch.where(t <= last, back[t - 1][rows, current], current)
+    return [[labels[i] for i in row[:n]] for row, n in zip(path.tolist(), lengths)]
 
 
 def merge_adjacent(text: str, spans: list[dict]) -> list[dict]:
