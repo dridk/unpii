@@ -99,6 +99,7 @@ OPENMED_MAX_BATCH_SIZE = 100  # openmed refuses a larger one (validate_batch_siz
 BATCH_SIZES = (8, 16, 32, 64, 128, 256, 512)
 SWEEP_DOCS = 256  # documents on which each batch size is timed
 START_REPEAT = 3  # measures of the start of the worker processes (median)
+OPEN_FILES = 1_048_576  # limit of open files asked for a tool, when the system allows it
 STDERR_KEPT = 20_000  # characters of the stderr of a failed tool kept in the report
 # Presidio: memory of one spaCy process with fr_core_news_lg (measured: 1.7 GB), to size n_process.
 PRESIDIO_GB_PER_PROCESS = 2
@@ -448,10 +449,28 @@ def best_batch_size(tool: dict, texts: list[str], args, result: dict) -> int | N
     return result["batch_size"]
 
 
+def raise_open_files() -> None:
+    """Raise the limit of open files of this process, and of the workers it starts, to the most
+    the system allows. The multiprocessing runs (edsnlp, Presidio) open several files per worker
+    process: with the usual limit of 1024, a machine with many cores fails with "Too many open files"."""
+    try:
+        import resource
+
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if hard == resource.RLIM_INFINITY or hard > OPEN_FILES:
+            hard = OPEN_FILES
+        if soft != resource.RLIM_INFINITY and soft < hard:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (hard, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+            log(f"limit of open files raised from {soft} to {hard}")
+    except (ImportError, OSError, ValueError) as e:
+        log(f"limit of open files not raised, {type(e).__name__}: {e}")
+
+
 def run_worker(args) -> None:
     import unpii
     from unpii.bench import _documents, score
 
+    raise_open_files()
     docs = [{"text": text, "spans": [{"start": s, "end": e, "label": label} for s, e, label in gold]}
             for text, gold in _documents(args.file)][: args.limit]
     texts = [doc["text"] for doc in docs]
