@@ -22,11 +22,11 @@ times after a warm-up pass: median and quartiles. Each tool is timed once, the
 fastest way it offers: with the batch API that it ships (``batch`` column:
 ``yes``, detailed below the table): ``mask_batch`` for unpii, ``n_process``
 for Presidio, the multiprocessing backend of edsnlp, ``BatchProcessor`` for
-OpenMed. edsnlp is sized as its documentation asks
-(https://aphp.github.io/eds-pseudo/main/inference/): batches of
-``EDS_BATCH_SIZE``, ``EDS_CPU_WORKERS_PER_GPU`` CPU workers beside the GPU
-worker, and never more processes than cores minus one; ``--workers`` and
-``--batch-size`` override it. The start of the worker processes is part of
+OpenMed. Every batch API gets the same batch size (``BATCH_SIZE``,
+``--batch-size``). The CPU workers of edsnlp are sized as its documentation
+asks (https://aphp.github.io/eds-pseudo/main/inference/):
+``EDS_CPU_WORKERS_PER_GPU`` CPU workers beside the GPU worker, and never more
+processes than cores minus one; ``--workers`` overrides it. The start of the worker processes is part of
 every pass, as it is in real use. A tool without a batch API
 (openai/privacy-filter with its constrained decoding), or whose batch API
 fails, is timed one document at a time (``batch``: ``no``).
@@ -81,9 +81,8 @@ SPACY_FR = ("fr_core_news_lg @ https://github.com/explosion/spacy-models/release
             "fr_core_news_lg-3.8.0/fr_core_news_lg-3.8.0-py3-none-any.whl")
 OPENMED_MODEL = "OpenMed/OpenMed-PII-French-SuperClinical-Large-434M-v1"
 OPENMED_THRESHOLD = 0.5
-BATCH_SIZE = 16
-# edsnlp, from the example of its inference page (a GPU of 24 GB or less: 1-2 CPU workers, batches < 32).
-EDS_BATCH_SIZE = 32
+BATCH_SIZE = 32  # documents per batch, the same for every tool with a batch API
+# edsnlp: a GPU is fed by a few CPU workers only (its inference page).
 EDS_CPU_WORKERS_PER_GPU = 4
 STDERR_KEPT = 20_000  # characters of the stderr of a failed tool kept in the report
 # Presidio: memory of one spaCy process with fr_core_news_lg (measured: 1.7 GB), to size n_process.
@@ -203,11 +202,10 @@ def build_eds(engine: str, args) -> dict:
     # Sized as the edsnlp documentation asks: the CPU workers and the GPU worker stay under the
     # number of cores, and a GPU is fed by a few CPU workers only. An explicit option wins.
     cores = os.cpu_count() or 1
-    batch_size = EDS_BATCH_SIZE if args.auto_batch_size else args.batch_size
     workers = args.workers
     if args.auto_workers:
         workers = max(1, min(EDS_CPU_WORKERS_PER_GPU, cores - 2) if cuda else cores - 1)
-    processing = {"backend": "multiprocessing", "num_cpu_workers": workers, "batch_size": batch_size,
+    processing = {"backend": "multiprocessing", "num_cpu_workers": workers, "batch_size": args.batch_size,
                   "deterministic": True}  # keeps the order of the documents
     how = f"multiprocessing backend, {workers} CPU workers"
     if cuda:
@@ -219,7 +217,7 @@ def build_eds(engine: str, args) -> dict:
         ents = nlp.pipe(texts).map(eds_ents).set_processing(**processing)
         return [to_spans(text, found) for text, found in zip(texts, ents)]
 
-    return {"detect": detect, "batch": batch, "how": f"{how}, batch_size={batch_size}",
+    return {"detect": detect, "batch": batch, "how": f"{how}, batch_size={args.batch_size}",
             "device": "cuda" if cuda else "cpu", "model": None if engine == "rules" else MODEL}
 
 
@@ -464,8 +462,7 @@ def launch(name: str, args) -> dict:
                 "--lang", args.lang]
         if not args.auto_workers:
             cmd += ["--workers", str(args.workers)]
-        if not args.auto_batch_size:
-            cmd += ["--batch-size", str(args.batch_size)]
+        cmd += ["--batch-size", str(args.batch_size)]
         if args.device:
             cmd += ["--device", args.device]
         if args.limit is not None:
@@ -673,7 +670,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="threads or processes of the batch API (default: all cores; "
                              f"edsnlp: all but one, {EDS_CPU_WORKERS_PER_GPU} beside a GPU)")
     parser.add_argument("--batch-size", type=int, default=None,
-                        help=f"documents per batch of the batch API (default: {BATCH_SIZE}; edsnlp: {EDS_BATCH_SIZE})")
+                        help=f"documents per batch of the batch API, for every tool (default: {BATCH_SIZE})")
     parser.add_argument("--device", default=None, help="torch device of the models (default: cuda if available, else cpu)")
     parser.add_argument("--lang", default="fr", help="language (default: fr)")
     parser.add_argument("--limit", type=int, default=None, help="only the first N documents")
@@ -697,7 +694,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.timeout is not None and args.timeout <= 0:
         parser.error("--timeout must be positive")
     # The builders of edsnlp size themselves when the option is not given.
-    args.auto_workers, args.auto_batch_size = args.workers is None, args.batch_size is None
+    args.auto_workers = args.workers is None
     args.workers = args.workers or os.cpu_count() or 1
     args.batch_size = args.batch_size or BATCH_SIZE
 
@@ -721,9 +718,8 @@ def main(argv: list[str] | None = None) -> None:
             "options": {"tools": names, "repeat": args.repeat, "lang": args.lang, "limit": args.limit,
                         "timeout": args.timeout, "device": args.device, "installed": args.installed,
                         "workers": None if args.auto_workers else args.workers,
-                        "batch_size": None if args.auto_batch_size else args.batch_size,
-                        "default_workers": args.workers, "default_batch_size": args.batch_size,
-                        "eds_batch_size": EDS_BATCH_SIZE, "eds_cpu_workers_per_gpu": EDS_CPU_WORKERS_PER_GPU,
+                        "batch_size": args.batch_size, "default_workers": args.workers,
+                        "eds_cpu_workers_per_gpu": EDS_CPU_WORKERS_PER_GPU,
                         "openmed_threshold": OPENMED_THRESHOLD},
             "unpii": unpii_info(),
             "machine": machine_info(),
@@ -760,7 +756,7 @@ def main(argv: list[str] | None = None) -> None:
 
     docs = next((r["docs"] for r in results if not r.get("error")), "?")
     print(f"\n{args.file}: {docs} documents, {args.repeat} timed passes, "
-          f"{args.workers} workers, batches of {args.batch_size} (edsnlp: see batch below)\n")
+          f"{args.workers} workers (edsnlp: see batch below), batches of {args.batch_size}\n")
     print(format_comparison(rows))
     print(format_notes(results), end="")
     if args.detail:
