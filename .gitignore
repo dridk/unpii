@@ -7,3 +7,15 @@ __pycache__
 .venv/
 *.egg-info/
 dist/
+
+# Annotated data and benchmark reports: raw texts, never committed
+*.json
+*.jsonl
+
+# Article in progress
+paper/
+
+# Raw word lists and datasets dropped at the root (lang/*/*.txt stay tracked)
+/*.txt
+/*.csv
+/*.zip
