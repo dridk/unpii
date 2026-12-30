@@ -551,6 +551,14 @@ def summary(rates: list[float] | None) -> tuple[float, float, float] | None:
 
 def stop_group(proc: subprocess.Popen) -> None:
     """Stop a process started in its own session, with every process it started."""
+    if not hasattr(os, "killpg"):  # Windows: no process group signals, taskkill walks the tree
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        return
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(proc.pid, sig)
