@@ -404,7 +404,7 @@ class TestShortFirstNames:
         ("vu avec Paul ce jour", "vu avec <PERSON> ce jour"),
         ("vu avec Léa ce jour", "vu avec <PERSON> ce jour"),
         ("vu avec LEA ce jour", "vu avec <PERSON> ce jour"),
-        ("TRUC Léa, interne", "TRUC <PERSON>, interne"),
+        ("Truc Léa, interne", "Truc <PERSON>, interne"),
         ("vu Jean-Trucmuche ce jour", "vu <PERSON> ce jour"),
     ])
     def test_masked(self, text, expected):
@@ -667,6 +667,35 @@ class TestNameTakesNextWord:
     def test_other_group_keeps_its_span(self):
         text = "originaire du Sierra Leone, arrivé en 2024"
         assert [s.category for s in unpii.find_spans(text) if text[s.start:s.end] == "Sierra Leone"] == ["LOCATION"]
+
+
+class TestNameTakesPreviousUppercaseWord:
+    """Standard: a known name takes the all-uppercase word before it (`NOM Prénom`)."""
+
+    @pytest.mark.parametrize("text,expected", [
+        ("ZZYX Adrien", "ZZYX Adrien"),
+        ("vu par ZZYX Adrien ce jour", "ZZYX Adrien"),
+        ("ZZYX-QWXZ Adrien", "ZZYX-QWXZ Adrien"),
+        ("ZZYX ADRIEN", "ADRIEN"),
+        ("ZZYX Adrien Qwxz", "ZZYX Adrien Qwxz"),
+        ("Zzyx Adrien", "Adrien"),
+        ("ZZYX\nAdrien", "Adrien"),
+        ("ZZYX, Adrien", "Adrien"),
+        ("ZZYX : Adrien", "Adrien"),
+        ("X Adrien", "Adrien"),
+        ("A12ZZYX Adrien", "Adrien"),
+    ])
+    def test_extends_on_the_same_line(self, text, expected):
+        found = [text[s.start:s.end] for s in unpii.find_spans(text) if s.category == "PERSON"]
+        assert found == [expected]
+
+    def test_whitelisted_word_is_not_taken(self):
+        assert unpii.mask("PARKINSON Adrien") == "PARKINSON <PERSON>"
+
+    def test_other_group_keeps_its_span(self):
+        text = "BREST Adrien"
+        assert [(s.category, text[s.start:s.end]) for s in unpii.find_spans(text)] == [
+            ("LOCATION", "BREST"), ("PERSON", "Adrien")]
 
 
 class TestLabelledIdentifier:

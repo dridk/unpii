@@ -231,6 +231,26 @@ pub(crate) fn extend_right_over_names(text: &str, mut end: usize, max_words: usi
     end
 }
 
+/// Extend `start` over the all-uppercase word before it, separated by spaces
+/// on the same line: "SCHUTZ |Sacha", "LE-GALL |Marie". At least two letters,
+/// and the word must not be the end of a longer one ("A12ZZYX").
+pub(crate) fn extend_left_over_uppercase_name(text: &str, start: usize) -> usize {
+    let before = text[..start].trim_end_matches([' ', '\t']);
+    if before.len() == start {
+        return start;
+    }
+    let len: usize = before.chars().rev().take_while(|c| is_name_char(*c)).map(char::len_utf8).sum();
+    let word = &before[before.len() - len..];
+    let letters = word.chars().filter(|c| c.is_alphabetic()).count();
+    let all_uppercase = word.chars().all(|c| !c.is_alphabetic() || c.is_uppercase());
+    let starts_word = before[..before.len() - len].chars().next_back().map_or(true, |c| !is_word_char(c));
+    if letters >= 2 && all_uppercase && starts_uppercase(word) && starts_word {
+        before.len() - len
+    } else {
+        start
+    }
+}
+
 fn starts_uppercase(text: &str) -> bool {
     text.chars().next().is_some_and(char::is_uppercase)
 }

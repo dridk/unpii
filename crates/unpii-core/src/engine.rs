@@ -1,6 +1,7 @@
 use crate::category::PiiCategory;
 use crate::keywords::{
-    extend_right_over_names, lowercase_same_offsets, parse_keyword_file, KeywordSet, WhitelistSet,
+    extend_left_over_uppercase_name, extend_right_over_names, lowercase_same_offsets,
+    parse_keyword_file, KeywordSet, WhitelistSet,
 };
 use crate::masker::{apply_mask, MaskMode};
 use crate::rules::{ParsedRules, RuleSet};
@@ -220,7 +221,8 @@ impl Engine {
         spans.retain(|span| !is_protected(span.start, span.end));
 
         // Standard: a known name takes the capitalized words that follow it
-        // ("Interne : Adrien Leclerc"), unless the whitelist protects them or
+        // ("Interne : Adrien Leclerc") and the all-uppercase word before it
+        // ("LECLERC Adrien"), unless the whitelist protects them or
         // the name is part of a detection of another group ("Sierra Leone" is
         // a country, not the first name Sierra and a surname).
         // Paranoid already did it on the keyword match.
@@ -245,6 +247,18 @@ impl Engine {
                     .unwrap_or(span.end);
                 if end > span.end && !is_protected(span.end, end) {
                     span.end = end;
+                }
+                // "NOM Prénom": the all-uppercase word before the name, unless
+                // it is whitelisted or detected as another group ("BREST Adrien").
+                // Not for a name in capitals itself: in a line of capitals the
+                // word before says nothing ("HOPITAL DE MASSY").
+                let start = extend_left_over_uppercase_name(text, span.start);
+                if start < span.start
+                    && text[span.start..span.end].chars().any(char::is_lowercase)
+                    && !is_protected(start, span.start)
+                    && !others.iter().any(|(s, e)| start < *e && span.start > *s)
+                {
+                    span.start = start;
                 }
             }
         }
