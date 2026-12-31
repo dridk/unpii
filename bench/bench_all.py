@@ -37,7 +37,10 @@ Every tool is given its best settings, found the same way for all:
   (``eds_gpu_sizing``).
 - the start of the worker processes (Presidio, edsnlp start them at every
   call) is measured apart on one document (``start s``) and taken out of every
-  pass: it does not grow with the number of documents.
+  pass: it does not grow with the number of documents. That measure is rough,
+  so a pass of such a tool lasts at least ``MIN_STARTS`` times the start: the
+  documents are repeated as many times as it takes (``copies`` in the report,
+  given below the table), for the timed passes and for the batch sizes alike.
 - models run on the GPU when there is one, and nothing is set in the
   environment of a tool that would slow it down (``TOKENIZERS_PARALLELISM`` is
   turned off only for edsnlp, whose workers are other processes).
@@ -70,6 +73,11 @@ documents. The file is rewritten after each tool, so an interrupted run keeps
 what was measured. It holds counts only, no text of the documents, except
 what a failing tool may quote in its error message (``error``, ``batch_error``,
 ``stderr``): read those before the file leaves the machine.
+Beside it, ``FILE`` with the suffix ``.docs.jsonl`` holds the counts of every
+document (``unpii.bench.score(per_doc=...)``), one line per tool:
+``{"tool", "columns", "docs": [{label: [counts]}]}``, the documents in the
+order of the input. Counts only as well; they are what a confidence interval
+by bootstrap over the documents, or a paired comparison of two tools, needs.
 """
 
 from __future__ import annotations
@@ -78,6 +86,7 @@ import argparse
 import csv
 import io
 import json
+import math
 import os
 import platform
 import signal
@@ -99,6 +108,10 @@ OPENMED_MAX_BATCH_SIZE = 100  # openmed refuses a larger one (validate_batch_siz
 BATCH_SIZES = (8, 16, 32, 64, 128, 256, 512)
 SWEEP_DOCS = 256  # documents on which each batch size is timed
 START_REPEAT = 3  # measures of the start of the worker processes (median)
+# A timed pass lasts at least that many times the start of the workers: the start is measured on
+# one document, within a few seconds, and what is left of a shorter pass once it is taken out
+# is mostly the error of that measure.
+MIN_STARTS = 10
 OPEN_FILES = 1_048_576  # limit of open files asked for a tool, when the system allows it
 STDERR_KEPT = 20_000  # characters of the stderr of a failed tool kept in the report
 # Presidio: memory of one spaCy process with fr_core_news_lg (measured: 1.7 GB), to size n_process.
@@ -117,7 +130,7 @@ CONFIGS: dict[str, list[str]] = {
     "openai": ["transformers>=5.6", "torch"],
 }
 
-FIELDS = ("tool", "device", "docs", "precision", "recall", "f1", "masked", "load_s", "start_s",
+FIELDS = ("tool", "device", "docs", "precision", "recall", "f1", "masked", "precision_any", "load_s", "start_s",
           "batch", "batch_size", "docs_s_median", "docs_s_q1", "docs_s_q3", "error")
 
 
@@ -392,11 +405,30 @@ def torch_gpu(device: str) -> str | None:
 
 
 def without_start(rate: float, n_docs: int, start_s: float | None) -> float:
-    """Documents per second of a pass, the start of the worker processes taken out of it."""
+    """Documents per second of a pass, the start of the worker processes taken out of it.
+    The pass has to be much longer than the start (``copies_for_start``)."""
     elapsed = n_docs / rate
     if not start_s or start_s >= elapsed:  # a pass shorter than the start: nothing to take out of it
         return rate
     return n_docs / (elapsed - start_s)
+
+
+def copies_for_start(run, start_s: float | None, elapsed: float) -> int:
+    """How many times the documents are repeated in a pass for it to last ``MIN_STARTS`` times the
+    start of the workers. ``run(copies)`` is the batch run on that many copies, ``elapsed`` the
+    seconds of the run on one. The last run is a warm-up of the passes to come."""
+    copies = 1
+    if not start_s:
+        return copies
+    target = MIN_STARTS * start_s
+    while elapsed < target:
+        copies *= math.ceil(target / elapsed)  # too few when the start is most of the pass: goes on
+        log(f"pass of {elapsed:.1f} s, under {MIN_STARTS} times the start of the workers: "
+            f"{copies} copies of the documents...")
+        start = time.perf_counter()
+        run(copies)
+        elapsed = time.perf_counter() - start
+    return copies
 
 
 def release_gpu() -> None:
@@ -422,7 +454,8 @@ def start_of_workers(tool: dict, texts: list[str], size: int | None) -> float | 
 def best_batch_size(tool: dict, texts: list[str], args, result: dict) -> int | None:
     """The batch size of the batch run: ``--batch-size``, else the fastest of the sizes of the tool
     on the first ``SWEEP_DOCS`` documents, the start of the workers (``result["start_s"]``) taken
-    out. ``None`` for a tool without a batch size."""
+    out, those documents repeated for a pass to be long enough for that (``copies_for_start``).
+    ``None`` for a tool without a batch size."""
     sizes = tool.get("batch_sizes")
     if not sizes:
         return None
@@ -431,12 +464,16 @@ def best_batch_size(tool: dict, texts: list[str], args, result: dict) -> int | N
         return args.batch_size
     sample = texts[:SWEEP_DOCS]
     log(f"batch sizes {', '.join(map(str, sizes))} on {len(sample)} documents...")
+    start = time.perf_counter()
     tool["batch"](sample, sizes[0])  # warm-up
+    elapsed = time.perf_counter() - start
+    start_s = result.get("start_s")
+    sample = sample * copies_for_start(lambda copies: tool["batch"](sample * copies, sizes[0]), start_s, elapsed)
     rates: dict[int, float] = {}
     for size in sizes:
         try:
             rate = timed(lambda: tool["batch"](sample, size), 1, len(sample), f"batch_size={size}")[0]
-            rates[size] = without_start(rate, len(sample), result.get("start_s"))
+            rates[size] = without_start(rate, len(sample), start_s)
         except Exception as e:  # out of GPU memory, most often: a larger size would fail too
             log(f"batch_size={size} failed, {type(e).__name__}: {str(e)[:200]}")
             release_gpu()
@@ -468,7 +505,7 @@ def raise_open_files() -> None:
 
 def run_worker(args) -> None:
     import unpii
-    from unpii.bench import _documents, score
+    from unpii.bench import COUNTS, _documents, score
 
     raise_open_files()
     docs = [{"text": text, "spans": [{"start": s, "end": e, "label": label} for s, e, label in gold]}
@@ -491,7 +528,8 @@ def run_worker(args) -> None:
     first_pass_s = time.perf_counter() - start
     log(f"scored pass: {first_pass_s:.1f} s, {len(texts) / first_pass_s:.1f} docs/s")
     found = iter(preds)
-    rows = score(docs, lambda text: next(found), unpii.groups(args.lang))
+    per_doc: list[dict] = []
+    rows = score(docs, lambda text: next(found), unpii.groups(args.lang), per_doc=per_doc)
 
     refused = len(tool.get("refused", ()))  # counted on the scored pass only
     result = {
@@ -499,11 +537,16 @@ def run_worker(args) -> None:
         "rates": None, "batch": False, "how": tool.get("how"), "batch_differs": None, "batch_error": None,
         # The batch run: its batch size and the docs/s of each size tried, the start of its worker
         # processes, and the passes with that start (``rates`` is without it).
+        # ``copies``: how many times the documents are repeated in a timed pass.
         "batch_size": None, "batch_size_rates": None, "start_s": None, "rates_with_start": None,
+        "copies": 1,
         # For the report (-o): the scored pass, one document at a time and not warmed up.
         "first_pass_s": first_pass_s, "model": tool.get("model"),
         "python": platform.python_version(), "versions": versions(["unpii", *PACKAGES[args.worker]]),
         "torch_gpu": torch_gpu(tool["device"]),
+        # The counts of each document, for the file beside the report (not kept in the report).
+        "doc_counts": {"columns": list(COUNTS),
+                       "docs": [{label: [c[key] for key in COUNTS] for label, c in doc.items()} for doc in per_doc]},
     }
 
     # One speed measure: the batch run of the tool, else one document at a time.
@@ -520,12 +563,17 @@ def run_worker(args) -> None:
             log(f"batch warm-up ({how})...")
             start = time.perf_counter()
             found = batch(texts, size)  # warm-up
-            log(f"batch warm-up: {time.perf_counter() - start:.1f} s")
+            elapsed = time.perf_counter() - start
+            log(f"batch warm-up: {elapsed:.1f} s")
             if found is not None:
                 result["batch_differs"] = sum(a != b for a, b in zip(preds, found))
-            whole = timed(lambda: batch(texts, size), args.repeat, len(texts), "timed batch pass")
+            del found
+            copies = copies_for_start(lambda copies: batch(texts * copies, size), result["start_s"], elapsed)
+            result["copies"] = copies
+            passed = texts * copies
+            whole = timed(lambda: batch(passed, size), args.repeat, len(passed), "timed batch pass")
             result["rates_with_start"] = whole
-            result["rates"] = [without_start(rate, len(texts), result["start_s"]) for rate in whole]
+            result["rates"] = [without_start(rate, len(passed), result["start_s"]) for rate in whole]
             result["batch"] = True
         except Exception as e:  # timed one document at a time instead
             result["batch_error"] = f"{type(e).__name__}: {e}"
@@ -728,6 +776,22 @@ def write_report(path: str, report: dict) -> None:
     os.replace(tmp, target)
 
 
+def doc_counts_path(path: str) -> Path:
+    """The file of the counts per document that goes with the report ``path``."""
+    target = Path(path)
+    return target.with_name(target.stem + ".docs.jsonl")
+
+
+def write_doc_counts(path: str, counts: dict[str, dict]) -> None:
+    """Write the counts per document of every tool, one compact line per tool, as ``write_report`` does."""
+    target = doc_counts_path(path)
+    tmp = target.with_name(target.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        for tool, found in counts.items():
+            f.write(json.dumps({"tool": tool, **found}, ensure_ascii=False, separators=(",", ":")) + "\n")
+    os.replace(tmp, target)
+
+
 def flatten(result: dict) -> dict:
     """One flat row of ``FIELDS`` per configuration."""
     row = dict.fromkeys(FIELDS)
@@ -738,7 +802,7 @@ def flatten(result: dict) -> dict:
     total = result["rows"][-1]
     row.update(device=result["device"], docs=result["docs"], load_s=result["load_s"],
                start_s=result.get("start_s"), batch_size=result.get("batch_size"),
-               **{key: total[key] for key in ("precision", "recall", "f1", "masked")})
+               **{key: total.get(key) for key in ("precision", "recall", "f1", "masked", "precision_any")})
     row["batch"] = "yes" if result["batch"] else "no"
     row["docs_s_median"], row["docs_s_q1"], row["docs_s_q3"] = summary(result["rates"])
     row["error"] = result.get("batch_error")
@@ -758,16 +822,16 @@ def format_comparison(rows: list[dict]) -> str:
     def pct(value):
         return "-" if value is None else f"{value:.1%}"
 
-    header = ["tool", "device", "precision", "recall", "f1", "masked", "load s", "start s",
+    header = ["tool", "device", "precision", "recall", "f1", "masked", "precision_any", "load s", "start s",
               "batch", "docs/s [Q1–Q3]"]
     table = [header]
     for row in rows:
         if row["device"] is None:
-            table.append([row["tool"], "failed"] + ["-"] * 8)
+            table.append([row["tool"], "failed"] + ["-"] * (len(header) - 2))
             continue
         table.append([
             row["tool"], row["device"], pct(row["precision"]), pct(row["recall"]), pct(row["f1"]),
-            pct(row["masked"]), f"{row['load_s']:.1f}",
+            pct(row["masked"]), pct(row["precision_any"]), f"{row['load_s']:.1f}",
             "-" if row["start_s"] is None else f"{row['start_s']:.1f}", row["batch"], _speed(row),
         ])
     widths = [max(len(line[i]) for line in table) for i in range(len(header))]
@@ -795,6 +859,8 @@ def format_notes(results: list[dict]) -> str:
                 note = r.get("how") or "no batch API: one document at a time"
                 if r.get("start_s") is not None:
                     note += f"; start of the workers ({r['start_s']:.1f} s) not in docs/s"
+                    if (r.get("copies") or 1) > 1:
+                        note += f", timed on {r['copies']} copies of the documents"
             if r.get("refused"):
                 note += f" ({r['refused']} documents refused by the tool: no detection)"
             if r.get("batch_differs"):
@@ -861,6 +927,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"{args.file}: no such file")
 
     results = []
+    doc_counts: dict[str, dict] = {}
     report = None
     if args.output:
         report = {
@@ -870,11 +937,12 @@ def main(argv: list[str] | None = None) -> None:
                         "timeout": args.timeout, "device": args.device, "installed": args.installed,
                         "workers": None if args.auto_workers else args.workers,
                         "batch_size": args.batch_size, "default_workers": args.workers,
-                        "batch_sizes": list(BATCH_SIZES), "sweep_docs": SWEEP_DOCS,
+                        "batch_sizes": list(BATCH_SIZES), "sweep_docs": SWEEP_DOCS, "min_starts": MIN_STARTS,
                         "openmed_threshold": OPENMED_THRESHOLD},
             "unpii": unpii_info(),
             "machine": machine_info(),
             "dataset": dataset_info(args),
+            "doc_counts_file": doc_counts_path(args.output).name,
             "summary": [],
             "results": results,
         }
@@ -886,8 +954,12 @@ def main(argv: list[str] | None = None) -> None:
         result["elapsed_s"] = time.perf_counter() - start
         print(f"[{n}/{len(names)}] {name}: {'failed' if result.get('error') else 'done'} "
               f"in {result['elapsed_s']:.0f} s", file=sys.stderr, flush=True)
+        counts = result.pop("doc_counts", None)
         results.append(result)
         if report:
+            if counts:
+                doc_counts[name] = counts
+            write_doc_counts(args.output, doc_counts)
             report["summary"] = [flatten(r) for r in results]
             write_report(args.output, report)
     if report:

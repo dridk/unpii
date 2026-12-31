@@ -19,7 +19,9 @@ from collections.abc import Iterable, Iterator
 
 from .unpii import find_spans, groups
 
-COLUMNS = ("label", "support", "tp", "fp", "fn", "precision", "recall", "f1", "masked")
+COLUMNS = ("label", "support", "tp", "fp", "fn", "precision", "recall", "f1", "masked",
+           "detected", "spurious", "precision_any")
+COUNTS = ("support", "tp", "fp", "fn", "masked", "detected", "spurious")  # what is counted, per label
 ERROR_COLUMNS = ("doc", "kind", "label", "reason", "start", "end", "text", "other_label", "other_text", "context")
 TOTAL = "TOTAL"
 CONTEXT = 40
@@ -34,6 +36,7 @@ def bench(
     extra: list[str] | None = None,
     iou: float = 0.5,
     errors: list[dict] | None = None,
+    per_doc: list[dict] | None = None,
 ) -> list[dict]:
     """Score ``find_spans`` against annotated documents.
 
@@ -44,12 +47,18 @@ def bench(
             annotated span of the same label.
         errors: A list that receives one dict per false positive and false
             negative, see :func:`score`.
+        per_doc: A list that receives the counts of each document, see
+            :func:`score`.
 
     Returns:
         One dict per label (sorted) then a ``TOTAL`` row (micro-average), with
         the keys of ``COLUMNS``. ``masked`` is the share of annotated spans
-        entirely covered by detections of any label. A value that is not
-        defined is ``None``.
+        entirely covered by detections of any label. ``detected`` is the
+        number of detections of that label, ``spurious`` those that overlap
+        no annotated span at all, and ``precision_any`` the share of
+        detections that are not spurious: a precision that does not depend
+        on the label, nor on the boundaries. A value that is not defined is
+        ``None``.
     """
     def detect(text: str) -> list[tuple[int, int, str]]:
         return [
@@ -57,10 +66,18 @@ def bench(
             for s in find_spans(text, mode=mode, ignore_groups=ignore_groups, extra=extra, lang=lang)
         ]
 
-    return score(data, detect, groups(lang), iou=iou, errors=errors)
+    return score(data, detect, groups(lang), iou=iou, errors=errors, per_doc=per_doc)
 
 
-def score(data, detect, known, *, iou: float = 0.5, errors: list[dict] | None = None) -> list[dict]:
+def score(
+    data,
+    detect,
+    known,
+    *,
+    iou: float = 0.5,
+    errors: list[dict] | None = None,
+    per_doc: list[dict] | None = None,
+) -> list[dict]:
     """Score any detector against annotated documents.
 
     Args:
@@ -81,6 +98,12 @@ def score(data, detect, known, *, iou: float = 0.5, errors: list[dict] | None = 
             label overlaps but does not match, else ``"spurious"`` (``fp``)
             or ``"missed"`` (``fn``); ``other_label`` and ``other_text``
             describe that overlapping span.
+        per_doc: A list that receives one dict per document, in order:
+            ``{label: {count: n}}`` with the counts of ``COUNTS`` for the
+            labels annotated or detected in that document (``masked`` is
+            the number of spans, not the rate). Their sums over the
+            documents are the counts of the rows, which makes a bootstrap
+            over documents possible.
 
     Returns:
         Same rows as :func:`bench`, which is this function with unpii as the
@@ -88,22 +111,30 @@ def score(data, detect, known, *, iou: float = 0.5, errors: list[dict] | None = 
     """
     known = set(known)
     counts: dict[str, dict[str, int]] = {}
-
-    def count(label: str) -> dict[str, int]:
-        return counts.setdefault(label, {"support": 0, "tp": 0, "fp": 0, "fn": 0, "masked": 0})
+    docs: list[dict[str, dict[str, int]]] = []
 
     for n, (text, gold) in enumerate(_documents(data), 1):
         report = None
         if errors is not None:
             def report(kind, span, others, n=n, text=text):
                 errors.append(_error(n, text, kind, span, others))
-        _score(gold, list(detect(text)), known, iou, count, report)
+        doc: dict[str, dict[str, int]] = {}
+        _score(gold, list(detect(text)), known, iou, lambda label, doc=doc: doc.setdefault(label, _zeros()), report)
+        for label, c in doc.items():
+            summed = counts.setdefault(label, _zeros())
+            for key, value in c.items():
+                summed[key] += value
+        docs.append(doc)
 
+    # A label outside of ``known`` that is annotated is not scored: nor are the detections of it.
     unscored = {label for label, c in counts.items() if label not in known and c["support"]}
+    for doc in [counts, *docs]:
+        for label in unscored & doc.keys():
+            doc[label].update(tp=0, fp=0, fn=0)
+    if per_doc is not None:
+        per_doc.extend(docs)
     rows = [_row(label, counts[label], label not in unscored) for label in sorted(counts)]
-    total = {key: sum(c[key] for c in counts.values()) for key in ("support", "masked")}
-    for key in ("tp", "fp", "fn"):
-        total[key] = sum(c[key] for label, c in counts.items() if label not in unscored)
+    total = {key: sum(c[key] for c in counts.values()) for key in COUNTS}
     rows.append(_row(TOTAL, total, True))
     return rows
 
@@ -119,12 +150,14 @@ def format_table(rows: list[dict]) -> str:
     """Render the rows of :func:`bench` as an aligned text table."""
     width = max([12] + [len(r["label"]) for r in rows])
     lines = [f"{'label':<{width}} {'support':>8} {'tp':>7} {'fp':>7} {'fn':>7} "
-             f"{'precision':>10} {'recall':>7} {'f1':>7} {'masked':>7}"]
+             f"{'precision':>10} {'recall':>7} {'f1':>7} {'masked':>7} "
+             f"{'detected':>9} {'spurious':>9} {'precision_any':>14}"]
     for r in rows:
         lines.append(
             f"{r['label']:<{width}} {r['support']:>8} {_int(r['tp']):>7} {_int(r['fp']):>7} "
             f"{_int(r['fn']):>7} {_pct(r['precision']):>10} {_pct(r['recall']):>7} "
-            f"{_pct(r['f1']):>7} {_pct(r['masked']):>7}"
+            f"{_pct(r['f1']):>7} {_pct(r['masked']):>7} "
+            f"{r['detected']:>9} {r['spurious']:>9} {_pct(r['precision_any']):>14}"
         )
     return "\n".join(lines) + "\n"
 
@@ -152,7 +185,17 @@ def _csv(rows: list[dict], columns) -> str:
 
 # ── Scoring ──────────────────────────────────────────────────────────────────
 
+def _zeros() -> dict[str, int]:
+    return dict.fromkeys(COUNTS, 0)
+
+
 def _score(gold, preds, known, iou, count, report=None) -> None:
+    for p_start, p_end, p_label in preds:
+        c = count(p_label)
+        c["detected"] += 1
+        if not any(p_start < end and start < p_end for start, end, _ in gold):
+            c["spurious"] += 1
+
     used: set[int] = set()
     for start, end, label in gold:
         c = count(label)
@@ -233,6 +276,9 @@ def _row(label: str, c: dict[str, int], scored: bool) -> dict:
     row["label"] = label
     row["support"] = support
     row["masked"] = c["masked"] / support if support else None
+    detected, spurious = c["detected"], c["spurious"]
+    row.update(detected=detected, spurious=spurious,
+               precision_any=1 - spurious / detected if detected else None)
     if not scored:
         return row
     tp, fp, fn = c["tp"], c["fp"], c["fn"]
@@ -253,8 +299,8 @@ def _pct(value) -> str:
 
 def _schema(pl) -> dict:
     schema = {"label": pl.String}
-    schema.update(dict.fromkeys(("support", "tp", "fp", "fn"), pl.Int64))
-    schema.update(dict.fromkeys(("precision", "recall", "f1", "masked"), pl.Float64))
+    schema.update(dict.fromkeys(("support", "tp", "fp", "fn", "detected", "spurious"), pl.Int64))
+    schema.update(dict.fromkeys(("precision", "recall", "f1", "masked", "precision_any"), pl.Float64))
     return schema
 
 

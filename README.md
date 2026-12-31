@@ -153,6 +153,14 @@ unpii.bench("data.jsonl", errors=errors)   # fills the list, one dict per error
   span of the same label when they overlap enough (IoU ≥ 0.5, see `iou=`).
 - `masked`: share of annotated spans entirely covered by detections, whatever
   their label. A name masked as `<LOCATION>` is a miss for `PERSON` but is masked.
+- `detected`, `spurious`, `precision_any`: the detections of that label, those
+  that overlap no annotated span at all, and the share that are not spurious.
+  It is a precision that depends neither on the label nor on the boundaries:
+  an address detected with its zip code, or a zip code found inside an
+  annotated address, costs nothing there. With `masked` it is the pair to read
+  for pseudonymization, where the label does not matter.
+- `per_doc=`: a list that receives the same counts for each document, for a
+  bootstrap over documents.
 - A label the language does not declare (`OTHER`, ...) only gets `support` and
   `masked`, and detections over it are not counted as false positives.
 - `--errors` / `errors=`: one row per error (`kind` is `fp` or `fn`) with the
@@ -220,7 +228,9 @@ is timed the fastest way it offers, with its batch API (openai/privacy-filter
 ships none: its model and decoding are run on batches of documents), and with
 its best settings, found the same way for all: the fastest batch size among
 `BATCH_SIZES`, all the cores, and the start of the worker processes measured
-apart (`start s`) and left out of the docs/s. The notes below the table give
+apart (`start s`) and left out of the docs/s; for that to be reliable, a tool
+that starts workers is timed on passes at least `MIN_STARTS` times longer than
+that start, the documents repeated as needed. The notes below the table give
 the settings of each tool. It covers
 unpii (standard and paranoid), Presidio (French spaCy model), eds-pseudo (rules
 alone and hybrid), OpenMed (large French model) and openai/privacy-filter. Each

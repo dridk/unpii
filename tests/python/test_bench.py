@@ -96,10 +96,43 @@ class TestBench:
         assert other["support"] == 1 and other["masked"] == 1.0
         assert other["tp"] is other["fp"] is other["fn"] is None
         assert other["precision"] is other["recall"] is other["f1"] is None
-        assert "EMAIL" not in rows  # the detection over OTHER is not a false positive
+        email = rows["EMAIL"]  # the detection over OTHER is counted, and is not a false positive
+        assert (email["fp"], email["detected"], email["spurious"]) == (0, 1, 0)
         total = rows["TOTAL"]
         assert (total["support"], total["tp"], total["fp"], total["fn"]) == (3, 2, 0, 0)
         assert total["masked"] == 1.0
+        assert (total["detected"], total["spurious"], total["precision_any"]) == (3, 0, 1.0)
+
+    def test_precision_any_ignores_label_and_boundaries(self):
+        # the name annotated as a place, half of the phone number, and nothing over the e-mail
+        gold = doc({**PERSON, "label": "LOCATION"}, {**PHONE, "end": PHONE["end"] - 6})
+        rows = by_label(unpii.bench([gold]))
+        assert (rows["PERSON"]["fp"], rows["PERSON"]["spurious"], rows["PERSON"]["precision_any"]) == (1, 0, 1.0)
+        assert (rows["EMAIL"]["detected"], rows["EMAIL"]["spurious"], rows["EMAIL"]["precision_any"]) == (1, 1, 0.0)
+        assert (rows["LOCATION"]["detected"], rows["LOCATION"]["precision_any"]) == (0, None)
+        total = rows["TOTAL"]
+        assert (total["detected"], total["spurious"]) == (3, 1)
+        assert total["precision_any"] == pytest.approx(2 / 3)
+
+    def test_per_doc_counts_sum_to_the_rows(self):
+        from unpii.bench import COUNTS
+
+        docs = [doc(PERSON, PHONE), doc(PERSON, {**EMAIL, "label": "OTHER"}), {"text": "rien", "spans": []}]
+        per_doc = []
+        rows = by_label(unpii.bench(docs, per_doc=per_doc))
+        assert len(per_doc) == 3 and per_doc[2] == {}
+        assert set(per_doc[0]) == {"PERSON", "PHONE", "EMAIL"}
+        assert per_doc[0]["EMAIL"] == dict.fromkeys(COUNTS, 0) | {"fp": 1, "detected": 1, "spurious": 1}
+        assert per_doc[1]["EMAIL"]["fp"] == 0  # over OTHER: not a false positive
+        def summed(key, label=None):
+            return sum(c[key] for d in per_doc for name, c in d.items() if label in (None, name))
+
+        for key in set(COUNTS) - {"masked"}:  # a count here, a rate in the rows
+            assert summed(key) == rows["TOTAL"][key], key
+            for label in ("PERSON", "PHONE", "EMAIL"):
+                assert summed(key, label) == rows[label][key], (key, label)
+        assert summed("masked") / summed("support") == rows["TOTAL"]["masked"]
+        assert summed("masked", "OTHER") == 1 and summed("tp", "OTHER") == 0
 
     def test_counts_add_up_over_documents(self):
         rows = by_label(unpii.bench([doc(PERSON, PHONE, EMAIL), doc(PERSON)]))
@@ -173,8 +206,10 @@ class TestCli:
         assert out == format_table(unpii.bench(path))
         lines = out.splitlines()
         assert lines[0].split() == list(COLUMNS)
-        assert lines[1].split() == ["OTHER", "1", "-", "-", "-", "-", "-", "-", "100.0%"]
-        assert lines[2].split() == ["PERSON", "1", "1", "0", "0", "100.0%", "100.0%", "100.0%", "100.0%"]
+        assert lines[1].split() == ["EMAIL", "0", "0", "0", "0", "-", "-", "-", "-", "1", "0", "100.0%"]
+        assert lines[2].split() == ["OTHER", "1", "-", "-", "-", "-", "-", "-", "100.0%", "0", "0", "-"]
+        assert lines[3].split() == ["PERSON", "1", "1", "0", "0", "100.0%", "100.0%", "100.0%", "100.0%",
+                                    "1", "0", "100.0%"]
         assert lines[-1].split()[0] == "TOTAL"
 
     def test_json(self, capsys, jsonl):
@@ -190,8 +225,9 @@ class TestCli:
         assert out == format_csv(unpii.bench(path))
         lines = out.splitlines()
         assert lines[0] == ",".join(COLUMNS)
-        assert lines[1] == "OTHER,1,,,,,,,1.0"
-        assert lines[2] == "PERSON,1,1,0,0,1.0,1.0,1.0,1.0"
+        assert lines[1] == "EMAIL,0,0,0,0,,,,,1,0,1.0"
+        assert lines[2] == "OTHER,1,,,,,,,1.0,0,0,"
+        assert lines[3] == "PERSON,1,1,0,0,1.0,1.0,1.0,1.0,1,0,1.0"
         assert lines[-1].startswith("TOTAL,")
 
     def test_csv_and_json_are_exclusive(self, jsonl):
@@ -251,7 +287,7 @@ class TestScore:
     def test_label_outside_known_is_not_scored(self):
         rows = by_label(score([doc(EMAIL)], lambda text: [(36, 55, "MAIL")], {"PERSON"}))
         assert rows["EMAIL"]["masked"] == 1.0 and rows["EMAIL"]["fn"] is None
-        assert "MAIL" not in rows
+        assert (rows["MAIL"]["fp"], rows["MAIL"]["detected"], rows["MAIL"]["spurious"]) == (0, 1, 0)
 
 
 class TestEdsPseudoSpans:
@@ -466,6 +502,63 @@ class TestBenchAll:
         assert bench_all.without_start(10.0, 100, 5.0) == 20.0  # 10 s, 5 of them to start
         assert bench_all.without_start(10.0, 100, None) == 10.0
         assert bench_all.without_start(10.0, 100, 12.0) == 10.0  # start longer than the pass: left as is
+
+    def test_precision_any_is_in_the_comparison(self, bench_all, result):
+        result["rows"][-1]["precision_any"] = 0.75
+        row = bench_all.flatten(result)
+        assert row["precision_any"] == 0.75
+        lines = bench_all.format_comparison([row, bench_all.flatten({"tool": "x", "error": "boom"})]).splitlines()
+        assert lines[0].split()[5:7] == ["masked", "precision_any"] and lines[2].split()[6] == "75.0%"
+        assert len(lines[3].split()) == len(lines[0].split()) - 3  # "load s", "start s", "docs/s [Q1–Q3]"
+
+    def test_doc_counts_go_beside_the_report(self, bench_all, tmp_path):
+        report = tmp_path / "run.max.json"
+        counts = {"columns": ["support", "tp"], "docs": [{"PERSON": [2, 1]}, {}]}
+        bench_all.write_doc_counts(str(report), {"unpii-standard": counts, "presidio": counts})
+        path = bench_all.doc_counts_path(str(report))
+        assert path == tmp_path / "run.max.docs.jsonl"
+        lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        assert [line["tool"] for line in lines] == ["unpii-standard", "presidio"]
+        assert lines[0]["docs"] == [{"PERSON": [2, 1]}, {}] and lines[0]["columns"] == ["support", "tp"]
+
+    def test_copies_for_start(self, bench_all, monkeypatch):
+        monkeypatch.setattr(bench_all, "MIN_STARTS", 10)
+        now = [0.0]
+        monkeypatch.setattr(bench_all.time, "perf_counter", lambda: now[0])
+        runs = []
+
+        def run(copies):  # 12 s to start, 1 s per copy
+            runs.append(copies)
+            now[0] += 12 + copies
+
+        assert bench_all.copies_for_start(run, 12.0, 13.0) == 120  # 13 s, then 22 s, 72 s, 132 s
+        assert runs == [10, 60, 120]
+        assert bench_all.copies_for_start(run, 12.0, 120.0) == 1  # long enough as it is
+        assert bench_all.copies_for_start(run, None, 0.1) == 1  # no worker to start
+        assert runs == [10, 60, 120]
+
+    def test_batch_sizes_are_timed_on_passes_longer_than_the_start(self, bench_all, monkeypatch):
+        import argparse
+
+        monkeypatch.setattr(bench_all, "MIN_STARTS", 10)
+        now = [0.0]
+        monkeypatch.setattr(bench_all.time, "perf_counter", lambda: now[0])
+        seen = []
+
+        def batch(texts, size):  # 2 s to start, then 16 is twice as fast as 8
+            seen.append((len(texts), size))
+            now[0] += 2 + len(texts) * (2 if size == 8 else 1)
+
+        tool = {"batch": batch, "batch_sizes": (8, 16)}
+        result = {"start_s": 2.0}
+        assert bench_all.best_batch_size(tool, ["a", "b"], argparse.Namespace(batch_size=None), result) == 16
+        # 6 s on one copy: 4 copies (18 s), then 8 (34 s), and both sizes on those 16 documents
+        assert seen == [(2, 8), (8, 8), (16, 8), (16, 8), (16, 16)]
+        assert result["batch_size_rates"] == {8: 0.5, 16: 1.0}
+
+    def test_copies_are_noted(self, bench_all, result):
+        result = {**result, "start_s": 2.5, "copies": 40}
+        assert "not in docs/s, timed on 40 copies of the documents" in bench_all.format_notes([result])
 
     def test_best_batch_size_keeps_the_fastest(self, bench_all, monkeypatch):
         import argparse
